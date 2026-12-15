@@ -107,6 +107,8 @@ enum BlockDesc {
         ma: Box<JointCtx>,
         mb: Box<JointCtx>,
         ratio: f64,
+        /// 运动模式在上一个接受帧附近展开两轴主值。常规 solve 保留原有模 2π 语义。
+        phases: Option<(f64, f64)>,
     },
 }
 
@@ -209,6 +211,14 @@ impl BlockDesc {
 
 /// 模型含 rigid3 实体时走本路径。
 pub(crate) fn solve(model: &Model) -> Result<SolveReport, SolveError> {
+    solve_with_phases(model, None)
+}
+
+/// 调用方已通过 solver::validate；传入显式历史相位时，传动按连续轴角求解。
+pub(crate) fn solve_with_phases(
+    model: &Model,
+    phases: Option<&alloc::collections::BTreeMap<u32, f64>>,
+) -> Result<SolveReport, SolveError> {
     // ── 1. 收集刚体，校验实体类型 ─────────────────────────────────
     let mut slots: Vec<BodySlot> = Vec::new();
     let mut fixed: Vec<(u32, u32)> = Vec::new(); // (约束 id, 实体 id)
@@ -241,7 +251,7 @@ pub(crate) fn solve(model: &Model) -> Result<SolveReport, SolveError> {
             .map(|(_, i)| *i)
     };
     for constraint in &model.constraints {
-        if let ConstraintKind::Fixed { a } = &constraint.kind {
+        if let ConstraintKind::Fixed { a, .. } = &constraint.kind {
             if find_slot(*a).is_none() {
                 return Err(SolveError::UnknownEntity {
                     constraint_id: constraint.id,
@@ -317,6 +327,7 @@ pub(crate) fn solve(model: &Model) -> Result<SolveReport, SolveError> {
                 value,
                 a_anchor,
                 b_anchor,
+                ..
             } => {
                 let Some(b_id) = b else {
                     return Err(SolveError::UnsupportedConstraint {
@@ -523,6 +534,12 @@ pub(crate) fn solve(model: &Model) -> Result<SolveReport, SolveError> {
                     ma: Box::new(ma),
                     mb: Box::new(mb),
                     ratio: *ratio,
+                    phases: phases.map(|p| {
+                        (
+                            p.get(joint_a).copied().unwrap_or(0.0),
+                            p.get(joint_b).copied().unwrap_or(0.0),
+                        )
+                    }),
                 }
             }
             other => {
@@ -1456,15 +1473,20 @@ fn eval(x: &[f64], slots: &[BodySlot], blocks: &[BlockDesc]) -> (Vec<f64>, Vec<f
                 ref ma,
                 ref mb,
                 ratio,
+                phases,
             } => {
-                // r = θ_b − ratio·θ_a（绝对关节角，折回 (−π, π]）
+                // r = θ_b − ratio·θ_a（绝对关节角，运动模式按上帧相位局部展开）
                 let (ta, ga_a, ga_b) =
                     measure_theta(&bodies[ma.a], &bodies[ma.b], ma.d_a, ma.ref_a, ma.ref_b);
                 let (tb, gb_a, gb_b) =
                     measure_theta(&bodies[mb.a], &bodies[mb.b], mb.d_a, mb.ref_a, mb.ref_b);
-                // Reduce the potentially huge product before subtracting the
-                // measured angle, which would otherwise be rounded away.
-                r[row] = angle_pi(tb - angle_pi(ratio * ta));
+                r[row] = match phases {
+                    // 局部展开只改变整圈常数，解析雅可比仍相同。
+                    Some((a, b)) => lift_near(tb, b) - ratio * lift_near(ta, a),
+                    // Reduce the potentially huge product before subtracting the
+                    // measured angle, which would otherwise be rounded away.
+                    None => angle_pi(tb - angle_pi(ratio * ta)),
+                };
                 // 梯度：dθ_b − ratio·dθ_a。中间体可能同时是两个关节的端点
                 //（如行星轮系），贡献必须**累加**而非覆盖。
                 let mut add_row = |col: usize, v: [f64; 3]| {
@@ -1505,6 +1527,16 @@ fn bodies_now(x: &[f64], slots: &[BodySlot], i: usize) -> ([f64; 3], [f64; 3], M
             (t, w, rotation(w), IDENTITY)
         }
     }
+}
+
+/// 在 reference 附近选择与主值 angle 同余的连续转角；只偏移整圈，避免逐帧累积误差。
+pub(crate) fn lift_near(angle: f64, reference: f64) -> f64 {
+    if (reference - angle).abs() <= core::f64::consts::PI {
+        // 首帧以 0 为参考时必须保留测量主值，包括恰好 ±π 的情形。
+        return angle;
+    }
+    let tau = core::f64::consts::TAU;
+    angle + tau * libm::round((reference - angle) / tau)
 }
 
 /// 把 atan2 的 (−π, π] 主值差折回同区间（关节变量的连续化）。
@@ -1966,6 +1998,7 @@ mod tests {
                 ma: Box::new(mk_ctx(0, 1)),
                 mb: Box::new(mk_ctx(1, 2)),
                 ratio: -0.5,
+                phases: None,
             },
         ]);
         let slots = Vec::from([

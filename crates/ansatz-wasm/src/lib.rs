@@ -21,11 +21,17 @@
 
 use wasm_bindgen::prelude::*;
 
+use ansatz_core::{
+    incremental::{AssemblyInput, CompiledAssembly},
+    motion::{advance as advance_core, MotionRequest},
+    report::ReportEnvelope,
+    SolveError,
+};
 use ansatz_core::{solve as solve_core, Envelope, Model};
 use serde::Serialize;
 use serde_wasm_bindgen::{from_value, Serializer};
 
-fn envelope_to_js(envelope: &Envelope) -> JsValue {
+fn envelope_to_js(envelope: &impl Serialize) -> JsValue {
     // Flattened diagnostic actions must be plain objects, and absent optional
     // values must be null, just like the JSON and native shells.
     envelope
@@ -66,6 +72,49 @@ pub fn solve(model: &JsValue) -> JsValue {
     match solve_core(&model) {
         Ok(report) => envelope_to_js(&Envelope::ok(report)),
         Err(e) => envelope_to_js(&Envelope::from_solve_error(&e)),
+    }
+}
+
+fn result_to_js<T: Serialize>(result: Result<T, SolveError>) -> JsValue {
+    match result {
+        Ok(report) => envelope_to_js(&ReportEnvelope::ok(report)),
+        Err(e) => envelope_to_js(&Envelope::from_solve_error(&e)),
+    }
+}
+
+/// Drive one joint from an explicit pose and optional unwrapped phases.
+#[wasm_bindgen]
+pub fn advance(request: &JsValue) -> JsValue {
+    match from_value::<MotionRequest>(request.clone()) {
+        Ok(input) => result_to_js(advance_core(&input)),
+        Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+    }
+}
+
+/// Owns a compiled assembly and its last successful component solutions.
+#[wasm_bindgen]
+pub struct AssemblySession {
+    assembly: CompiledAssembly,
+}
+
+#[wasm_bindgen]
+impl AssemblySession {
+    /// Construction errors are structured JS errors. Call free() on disposal.
+    #[wasm_bindgen(constructor)]
+    pub fn new(request: &JsValue) -> Result<AssemblySession, JsValue> {
+        let input: AssemblyInput = from_value(request.clone())
+            .map_err(|e| envelope_to_js(&Envelope::error("invalid_json", &e.to_string())))?;
+        let assembly = CompiledAssembly::compile(input)
+            .map_err(|e| envelope_to_js(&Envelope::from_solve_error(&e)))?;
+        Ok(Self { assembly })
+    }
+
+    pub fn snapshot(&self) -> JsValue {
+        envelope_to_js(&ReportEnvelope::ok(self.assembly.snapshot()))
+    }
+
+    pub fn drive(&mut self, joint_id: u32, target: f64) -> JsValue {
+        result_to_js(self.assembly.drive(joint_id, target))
     }
 }
 

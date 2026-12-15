@@ -30,8 +30,11 @@
 extern crate alloc;
 
 pub mod assembly;
+pub mod graph;
+pub mod incremental;
 pub mod linalg;
 pub mod model;
+pub mod motion;
 pub mod report;
 pub mod so3;
 pub mod solver;

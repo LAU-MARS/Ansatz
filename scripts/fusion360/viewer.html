@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ansatz · 装配运动实验室</title>
+<!--LICENSE-->
+<style>
+*{box-sizing:border-box} :root{color-scheme:light;--ink:#182936;--muted:#5d6e7e;--rule:#dce3e7;--green:#08796d;--mono:Consolas,monospace}
+body{margin:0;color:var(--ink);background:#fff;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+button,input{font:inherit;cursor:pointer;accent-color:var(--green)}
+button{color:inherit;border:1px solid var(--rule);background:white;padding:8px 14px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background .15s}
+button:hover{background:#edf3f5}button:focus-visible,input:focus-visible{outline:3px solid #19ac9e}
+header,nav,.row,.transport,.brand,footer{display:flex;align-items:center}header,.row,footer{justify-content:space-between}
+header{height:72px;padding:0 32px;border-bottom:1px solid var(--rule)}
+.brand{gap:12px;font-size:20px;font-weight:700;letter-spacing:-.6px}
+.brand span{font-weight:500;color:var(--muted);font-size:14px;letter-spacing:.4px;border-left:1px solid var(--rule);padding-left:16px;margin-left:5px}
+nav{background:#edf1f3;padding:4px;border-radius:10px;gap:3px}
+nav button{background:transparent;border:0;color:var(--muted);min-width:108px;padding:7px 15px}
+nav button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #16273221;color:var(--ink);font-weight:600}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(315px,26vw,400px);min-height:calc(100dvh - 113px)}
+article{display:grid;grid-template-rows:1fr auto}
+#viewport{position:relative;overflow:hidden;background:radial-gradient(#d5dee5 0.75px,transparent .95px) 0 0/18px 18px,radial-gradient(ellipse at 54% 30%,#fafcfd,#eaf0f4);min-height:500px;isolation:isolate}
+canvas{position:absolute;inset:0;cursor:grab;outline:none}canvas:active{cursor:grabbing}
+.badge,.viewtools,.hint{position:absolute;z-index:1} .badge,.hint{pointer-events:none}
+.badge{top:24px;left:28px;color:#435767;font:12px var(--mono);letter-spacing:.7px}
+.badge b{display:block;font-size:15px;letter-spacing:0;padding-top:4px}
+.viewtools{right:22px;top:22px;display:flex;gap:8px}
+.viewtools button{font-size:13px;background:#ffffffdf;box-shadow:0 1px 3px #2636440a}
+.viewtools button[aria-pressed=true]{border-color:var(--green);color:var(--green);background:#e4f6f1}
+.hint{bottom:19px;left:27px;font-size:12px;color:var(--muted)}
+.transport{padding:19px 28px;border-top:1px solid var(--rule);gap:22px}
+#play{border-radius:50%;width:48px;height:48px;background:#122f3b;color:#fff;border:0;flex-shrink:0}
+#play:hover{background:var(--green)}#drive{width:100%;margin:0;height:20px}
+.track{flex:1} .ticks{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted);padding-top:2px}
+#value{font:600 24px var(--mono);min-width:88px;text-align:right}
+aside{border-left:1px solid var(--rule);padding:30px 28px;display:flex;flex-direction:column;gap:23px;justify-content:center}
+.kicker{font:600 11px var(--mono);letter-spacing:1.6px;color:var(--green)}
+h1{font-size:27px;margin:6px 0 3px;letter-spacing:.4px}p{margin:0;color:var(--muted);font-size:13px;line-height:1.7}
+h2{font-size:14px;margin:0 0 12px}section{border-top:1px solid var(--rule);padding-top:19px}
+#state{color:var(--green);font-weight:600;display:inline-flex;align-items:center;gap:8px}
+#state:before{content:"";background:currentColor;border-radius:50%;width:8px;height:8px}
+#state.error{color:#b33}#version{font:12px var(--mono);color:var(--muted)}
+#angles .row, .metric{margin-top:10px;font-size:13px} .metric{color:var(--muted)}
+em{font-style:normal;display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:9px}
+output,.number{font:600 15px var(--mono);color:var(--ink)}
+#angles .number{font-size:19px}#angles small{font:12px var(--mono);color:var(--muted);margin-left:6px}
+.pass{background:#e7f5f1;color:#09675c;border-radius:8px;padding:13px 15px;font-size:13px}
+.pass b{font:600 16px var(--mono)} .pass p{color:#326860;font-size:12px;margin-top:4px}
+footer{padding:0 30px;height:41px;border-top:1px solid var(--rule);font-size:12px;color:var(--muted)}
+a{color:inherit;text-underline-offset:3px}
+[hidden]{display:none!important}
+@media(max-width:800px){
+header{height:62px;padding:0 14px}.brand span{display:none}nav button{min-width:0;padding:6px 10px}
+main{display:block}#viewport{min-height:390px;height:58dvh}.badge{left:14px;top:15px;font-size:10px}.badge b{font-size:11px}.viewtools{right:12px;top:13px}.viewtools button{padding:6px 9px;font-size:12px}
+.transport{padding:14px;gap:12px}#value{font-size:18px;min-width:65px}#play{width:40px;height:40px}.hint{left:14px;bottom:12px}
+aside{padding:22px 18px;border-left:0;border-top:1px solid var(--rule)}footer{padding:12px 16px;gap:10px;flex-wrap:wrap;height:auto}
+}
+</style>
+<header>
+  <div class="brand"><svg width="30" height="29" viewBox="0 0 30 28" fill="none" aria-hidden="true"><path d="M2 25L14 3H17L28 25H21L15.3 13L9 25Z" fill="#173442"/><circle cx="15.2" cy="22" r="3.3" fill="#0a9784"/></svg>Ansatz<span>装配运动实验室</span></div>
+  <nav aria-label="装配样本"><button id="gears">手摇辊轮</button><button id="door">铰链门</button></nav>
+</header>
+<main>
+<article>
+<div id="viewport">
+  <div class="badge">FUSION 360 GALLERY<b id="code"></b></div>
+  <div class="viewtools"><button id="isolate" aria-pressed="false">仅看传动组</button><button id="home">复位视角</button></div>
+  <div class="hint">拖动旋转视角　·　滚轮缩放</div>
+</div>
+<div class="transport">
+  <button id="play" aria-label="暂停"></button>
+  <div class="track"><input id="drive" type="range" aria-label="驱动角度" min="0" max="360" step="0.1" value="0"><div id="ticks" class="ticks"></div></div>
+  <output id="value" for="drive"></output>
+</div>
+</article>
+<aside>
+ <div><div class="kicker">KINEMATICS　/　<span id="index"></span></div><h1 id="title"></h1><p id="caption"></p></div>
+ <section><h2>关节角度 <span style="font-weight:400;color:var(--muted)"> · 主值</span></h2><div id="angles"></div></section>
+ <section>
+  <div class="row"><div id="state">正在初始化</div><div id="version"></div></div>
+  <div class="row metric">剩余自由度<output id="dof"></output></div>
+  <div class="row metric">本帧迭代<output id="iters"></output></div>
+  <div class="row metric">最大绝对残差<output id="residual"></output></div>
+ </section>
+ <div class="pass"><div class="row">离线验证通过 <b id="passed"></b></div><p>独立几何检查 · 原生与 WASM 结果对照</p></div>
+ <p id="notes"></p>
+</aside>
+</main>
+<footer><span>Fusion 360 Gallery Dataset · 装配子集及衍生演示</span><a href="https://github.com/AutodeskAILab/Fusion360GalleryDataset/blob/master/LICENSE.md" target="_blank" rel="noopener">数据仅供非商业研究 ↗</a></footer>
+<script id="scenes" type="application/json">__SCENES__</script>
+<script id="wasm" type="application/octet-stream">__WASM__</script>
+<script type="module">/*BUNDLE*/</script>
+</html>

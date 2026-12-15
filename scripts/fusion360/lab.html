@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ansatz · 三维装配实验室</title>
+<!--LICENSE-->
+<style>
+:root{color-scheme:light;--ink:#182f42;--muted:#526b7e;--line:#d6e1e7;--green:#007764;--deep:#10283b;--hi:#ff9b42}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;background:#f4f7f9}
+button,select,input{font:inherit;color:inherit}button,select{border:1px solid var(--line);background:white;cursor:pointer;padding:7px 13px;border-radius:7px;transition:background .15s}
+button:hover,select:hover{background:#edf4f7}button[aria-pressed=true]{background:#dfefec;color:#005e52;border-color:#8ebdb6}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #309cda;outline-offset:3px}
+[hidden]{display:none!important}
+header,nav,.row,.pick,.rail,.tools,.section{display:flex;align-items:center;gap:10px}header{height:72px;padding:0 3%;background:var(--deep);color:#eef6fb;justify-content:space-between}b{font-weight:600}
+.brand{display:flex;align-items:center;gap:11px;font-size:21px;font-weight:650;letter-spacing:.015em}.brand svg{width:32px}.brand small{font-size:14px;font-weight:400;color:#bbcedb;padding-left:14px;border-left:1px solid #456073}
+nav{gap:4px;height:100%}nav button{background:transparent;color:#c6d6e0;font-size:15px;padding:0 19px;height:100%;border:0;border-bottom:3px solid transparent;border-radius:0}
+nav button:hover,nav button[aria-pressed=true]{color:white;background:#1b384d;border-bottom-color:#5edbc5}
+nav i{font:600 13px Consolas,monospace;color:#62dac6;margin-right:10px}
+.version{font:12px Consolas,monospace;color:#b6cbd9}i.dot{display:inline-block;border-radius:50%;background:#46d7ac;width:7px;height:7px;margin-right:7px}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(305px,26vw,385px);height:calc(100dvh - 72px);min-height:625px}
+.lab{display:grid;grid-template-rows:auto 1fr auto;min-width:0;position:relative;background:radial-gradient(ellipse at 49% 40%,#fff,#e8eff3)}
+.pick{padding:20px 3% 4px;flex-wrap:wrap;position:relative;z-index:1}
+.pick button{font-weight:600;background:#ffffffa6}.pick button[aria-pressed=true]{color:white;background:#1d4258;border-color:#1d4258}
+#viewport{position:relative;min-height:305px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;outline:none;cursor:grab}
+canvas:active{cursor:grabbing}.tools{position:absolute;right:3%;top:18px;z-index:1;flex-direction:column;align-items:stretch;gap:6px}.tools button{font-size:13px;padding:7px 10px;box-shadow:0 2px 4px #0e293209}
+.help{position:absolute;bottom:10px;left:3%;color:var(--muted);font-size:12px;pointer-events:none}
+#state{display:flex;align-items:center;position:absolute;top:21px;left:3%;font-size:13px;color:var(--green);pointer-events:none;max-width:63%;z-index:2;white-space:pre-line;background:#f2faf7da;border:1px solid #c9e5dc;border-radius:20px;padding:4px 11px}
+#state.error{color:#8a351d;background:#ffefe7;border-color:#f9c5b3;border-radius:6px}#state:before{content:"";width:7px;height:7px;flex-shrink:0;border-radius:50%;background:currentColor;margin-right:7px}
+.rail{margin:0 3% 3%;background:white;border:1px solid #d5e2e9;border-radius:12px;padding:15px 20px;gap:18px;box-shadow:0 6px 24px #1832470a}
+#play{border-radius:50%;width:45px;height:45px;padding:0;border:0;background:var(--green);color:white;display:grid;place-items:center;flex-shrink:0}
+#play:hover{background:#005545}
+#play svg{width:19px}.slider{flex:1;min-width:100px}input{width:100%;margin:0;display:block;accent-color:var(--green);cursor:pointer}
+#ticks{display:flex;justify-content:space-between;font:12px Consolas,monospace;margin-top:4px;color:var(--muted)}output{font:600 23px Consolas,monospace;min-width:84px;text-align:right}.unit{font-size:13px}
+aside{background:white;overflow:auto;border-left:1px solid var(--line);padding:25px clamp(18px,2vw,32px) 18px;display:flex;flex-direction:column;gap:18px}
+#code{font:12px Consolas,monospace;color:var(--muted);letter-spacing:.03em}
+h1{font-size:25px;letter-spacing:.02em;margin:6px 0 5px;line-height:1.3}
+p{margin:0;color:var(--muted);font-size:13px;line-height:1.75}
+.area{border-top:1px solid var(--line);padding-top:14px}.section,.row{justify-content:space-between}.row{font-size:13px;color:var(--muted);margin-top:8px;gap:4px}
+.row span:last-child{font:600 15px Consolas,"Microsoft YaHei",monospace;color:var(--ink)}
+.section{margin-bottom:8px}.section small{color:var(--muted)}
+select{width:100%}#actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#actions button{font-size:13px;padding:6px 9px}#notes{margin-top:8px;font-size:12px}
+#stats{padding:14px;border-radius:8px;background:#f1f6f8;border:1px solid #dae6ec}
+#stats strong{font:600 24px Consolas,monospace;display:block;color:var(--green)}
+#stats button{font-size:13px;width:100%;margin-top:8px}
+footer{margin-top:auto;color:#617689;font-size:11px;line-height:1.7}a{color:var(--green)}
+dialog{color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(900px,95vw);padding:22px;max-height:88vh}dialog::backdrop{background:#10283b77}dialog select{width:auto}table{border-collapse:collapse;font-size:13px;width:100%;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{background:#f4f8fa;position:sticky;top:0}.scroll{overflow:auto;max-height:52vh;margin-top:12px}
+@media(max-width:1080px){.version,.brand small{display:none}nav button{padding:0 12px}.rail{gap:12px;padding:12px}.tools button{padding:6px 8px}}
+@media(max-width:780px){header{height:auto;padding:12px 0 0;flex-direction:column;gap:6px}.brand{font-size:18px}.brand small{display:block}.brand svg{width:25px}nav{width:100%;justify-content:center}nav button{height:43px;padding:0 5px;flex:1;font-size:13px}nav i{margin-right:4px}main{height:auto;display:block}.lab{height:66dvh;min-height:455px}.pick{padding-top:12px;gap:5px}.pick button{font-size:13px;padding:6px 9px}.rail{gap:8px;margin:0 10px 12px;padding:10px}#play{width:37px;height:37px}output{min-width:64px;font-size:18px}#ticks{font-size:10px}.help{font-size:11px}aside{padding-top:16px;gap:12px}.tools{flex-direction:row;bottom:34px;top:auto}.tools button{font-size:11px}#state{top:6px;max-width:94%}#viewport{min-height:0}h1{font-size:22px}}
+</style>
+<header>
+ <div class="brand"><svg viewBox="0 0 34 34" fill="none" stroke="#75e4d0" stroke-width="2.8"><path d="M4 26 16 5l13 21H4Zm6-10 13 1-7 10"/><g fill="#10283b"><circle cx="16" cy="6" r="3"/><circle cx="5" cy="26" r="3"/><circle cx="29" cy="26" r="3"/></g></svg>Ansatz<small>三维装配实验室</small></div>
+ <nav aria-label="研发阶段"><button data-stage="1"><i>01</i>装配评测</button><button data-stage="2"><i>02</i>连续运动</button><button data-stage="3"><i>03</i>增量求解</button></nav>
+ <div class="version"><i class="dot"></i><span id="version">WASM</span></div>
+</header>
+<main>
+ <div class="lab">
+  <div class="pick" id="pick"></div>
+  <div id="viewport">
+   <span id="state" role="status">正在装入几何模型…</span>
+   <div class="tools"><button id="home">视角复位</button><button id="shell">透视外壳</button><button id="highlight">更新高亮</button><button id="edges">轮廓线</button></div>
+   <span class="help">拖动旋转　·　滚轮缩放　·　右键平移</span>
+  </div>
+  <div class="rail">
+   <button id="play" aria-label="播放"></button>
+   <div class="slider"><input type="range" id="drive" step="0.1" aria-label="驱动目标"><div id="ticks"></div></div>
+   <output id="value" for="drive"></output><button id="zero" title="恢复初始装配位姿">归零</button>
+  </div>
+ </div>
+ <aside>
+  <div><div id="code"></div><h1 id="title"></h1><p id="description"></p></div>
+  <div class="area"><div class="section"><b>驱动关节</b><small id="driverType"></small></div>
+   <select id="joint" aria-label="选择驱动关节"></select><div id="actions"></div><div id="readings"></div>
+  </div>
+  <div class="area"><div class="section"><b id="metricsHeading">求解诊断</b><small id="duration"></small></div><div id="diagnostics"></div></div>
+  <div id="stats"></div>
+  <footer>Fusion 360 Gallery · Assembly 04 · 仅供非商业研究<br>实时 WASM 运动学求解，未计算碰撞与受力。</footer>
+ </aside>
+</main>
+<dialog id="cases">
+ <div class="section"><b>第 04 卷 · 100 个含活动关节的装配</b><button id="close">关闭</button></div>
+ <p id="details"></p>
+ <div class="section"><select id="filter" aria-label="筛选评测结果"><option value="all">全部记录</option><option value="subset">仅转动副与移动副</option><option value="fail">整体求解未通过或未执行</option><option value="incFail">增量求解未通过或未执行</option><option value="issues">源几何待复核</option><option value="loop">逐个驱动闭环关节</option></select><span id="total"></span></div>
+ <div class="scroll"><table><thead id="columns"></thead><tbody id="caseRows"></tbody></table></div>
+</dialog>
+<script type="application/json" id="scenes">__SCENES__</script>
+<script type="application/octet-stream" id="wasm">__WASM__</script>
+<script type="module">/*BUNDLE*/</script>
+</html>

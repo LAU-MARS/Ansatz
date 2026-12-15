@@ -12,6 +12,4 @@ ansatz-core = { workspace = true, features = ["serde", "schema"] }
 clap = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true }
 schemars = { workspace = true }
-
-[dev-dependencies]
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true, features = ["derive"] }

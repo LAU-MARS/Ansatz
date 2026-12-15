@@ -73,10 +73,10 @@
       ]
     },
     "ConstraintKind": {
-      "description": "约束种类与参数。\n\n2D 草图约束与 3D 装配约束共用本枚举。2D 路径目前只支持\n[`ConstraintKind::Distance`] 的 `b = None`（到原点）形式；3D 路径支持\ndistance / angle / fixed / mate / coaxial / 关节族 / transmission。\n其余组合会被 [`crate::solve`](crate::solver::solve) 以\n[`SolveError::UnsupportedConstraint`](crate::report::SolveError::UnsupportedConstraint)\n拒绝——这是「能力未实现」的工具级错误，不是求解失败。",
+      "description": "约束种类与参数。\n\n2D 草图约束与 3D 装配约束共用本枚举。\n- 2D 路径只求解点到原点的距离。其他草图类型与 [`SubElement`] 暂为模型预留。\n- 3D 路径支持：distance / angle / fixed / mate / coaxial / 关节族 / transmission。\n\n其余不兼容的实体-约束组合会被 [`crate::solve`](crate::solver::solve) 以\n[`SolveError::UnsupportedConstraint`](crate::report::SolveError::UnsupportedConstraint)\n拒绝——这是「能力未实现或不适用」的工具级错误，不是求解失败。",
       "oneOf": [
         {
-          "description": "两实体重合（点-点，或点落在曲线/曲面上）。",
+          "description": "两实体或子元素重合（点-点重合，或点落在直线/圆/圆弧上）。",
           "type": "object",
           "properties": {
             "a": {
@@ -84,10 +84,30 @@
               "format": "uint32",
               "minimum": 0
             },
+            "a_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "b": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "b_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "type": "string",
@@ -102,7 +122,7 @@
           ]
         },
         {
-          "description": "三点共线（c 落在 a、b 确定的直线上）。",
+          "description": "三点共线（c 落在 a、b 确定的直线上，支持子元素点引用）。",
           "type": "object",
           "properties": {
             "a": {
@@ -110,15 +130,45 @@
               "format": "uint32",
               "minimum": 0
             },
+            "a_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "b": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
             },
+            "b_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "c": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "c_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "type": "string",
@@ -160,7 +210,7 @@
           ]
         },
         {
-          "description": "两元素垂直。",
+          "description": "两直线垂直。",
           "type": "object",
           "properties": {
             "a": {
@@ -186,7 +236,7 @@
           ]
         },
         {
-          "description": "相切。",
+          "description": "相切（直线与圆/圆弧，或两圆/圆弧外切/内切）。",
           "type": "object",
           "properties": {
             "a": {
@@ -212,7 +262,154 @@
           ]
         },
         {
-          "description": "距离。2D：`b = None` 表示到坐标原点。3D 装配：a、b 为两个 Rigid3，\n距离在**锚点**之间测量（体坐标系；缺省为各自原点）。",
+          "description": "2D 水平约束：单条 `line2` 水平（`b = None`），或两个 2D 点/子元素点 y 坐标相等。",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "a_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "b": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "b_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "horizontal"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "a"
+          ]
+        },
+        {
+          "description": "2D 竖直约束：单条 `line2` 竖直（`b = None`），或两个 2D 点/子元素点 x 坐标相等。",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "a_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "b": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "b_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "vertical"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "a"
+          ]
+        },
+        {
+          "description": "2D 圆或圆弧的半径约束。",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "radius"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "a",
+            "value"
+          ]
+        },
+        {
+          "description": "2D 等长 / 等半径约束（两线段等长、两圆/弧等半径，或线段长等于圆/弧半径）。",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "b": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "equal"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "a",
+            "b"
+          ]
+        },
+        {
+          "description": "距离。2D：`b = None` 表示点（或子元素点）到坐标原点的距离；`b = Some` 表示点-点\n或点-线距离。3D 装配：a、b 为两个 Rigid3，距离在**锚点**之间测量（体坐标系；缺省为各自原点）。",
           "type": "object",
           "properties": {
             "a": {
@@ -221,10 +418,21 @@
               "minimum": 0
             },
             "a_anchor": {
-              "description": "a 体上的锚点（体坐标系）；缺省 (0,0,0)。",
+              "description": "a 体上的锚点（3D 体坐标系）；缺省 (0,0,0)。",
               "anyOf": [
                 {
                   "$ref": "#/$defs/Vec3"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "a_sub": {
+              "description": "2D 实体 a 的子元素选择器。",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
                 },
                 {
                   "type": "null"
@@ -240,10 +448,21 @@
               "minimum": 0
             },
             "b_anchor": {
-              "description": "b 体上的锚点（体坐标系）；缺省 (0,0,0)。",
+              "description": "b 体上的锚点（3D 体坐标系）；缺省 (0,0,0)。",
               "anyOf": [
                 {
                   "$ref": "#/$defs/Vec3"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "b_sub": {
+              "description": "2D 实体 b 的子元素选择器。",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
                 },
                 {
                   "type": "null"
@@ -267,7 +486,7 @@
           ]
         },
         {
-          "description": "角度（弧度）。2D：`b = None` 表示相对参考系（未实现）。\n3D 装配：a、b 为两个 Rigid3，`a_dir`/`b_dir` 为非零参考方向\n（求解时归一化）。容差按真实夹角误差（弧度）检查；0/π 的方向对齐\n消去两个转动自由度，其他角度通常消去一个。",
+          "description": "角度（弧度）。2D：`a` 为 `line2`；`b = None` 表示相对 +x 轴有向角，`b = Some(line2)`\n表示两线段夹角（`[0, π]`）。\n3D 装配：a、b 为两个 Rigid3，`a_dir`/`b_dir` 为非零参考方向\n（求解时归一化）。容差按真实夹角误差（弧度）检查；0/π 的方向对齐\n消去两个转动自由度，其他角度通常消去一个。",
           "type": "object",
           "properties": {
             "a": {
@@ -320,7 +539,7 @@
           ]
         },
         {
-          "description": "a 与 b 关于 about（点/线/面）对称。",
+          "description": "a 与 b 关于 about（对称中心点或对称轴线）对称。",
           "type": "object",
           "properties": {
             "a": {
@@ -328,15 +547,45 @@
               "format": "uint32",
               "minimum": 0
             },
+            "a_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "about": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
             },
+            "about_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "b": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "b_sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "type": "string",
@@ -352,13 +601,23 @@
           ]
         },
         {
-          "description": "固定 a 的当前位形（不参与求解，自由度被结构性消去）。",
+          "description": "固定 a 的当前位形（`sub = None` 时结构性消去整个实体自由度；`sub = Some` 时锁定指定 2D 子元素点）。",
           "type": "object",
           "properties": {
             "a": {
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "sub": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "type": "string",
@@ -939,6 +1198,31 @@
         }
       },
       "additionalProperties": false
+    },
+    "SubElement": {
+      "description": "2D 几何实体的子元素选择器（用于引用线段端点/中点、圆/圆弧的圆心、圆弧端点/中点）。",
+      "oneOf": [
+        {
+          "description": "起点（适用于 `line2`、`arc2`）。",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "终点（适用于 `line2`、`arc2`）。",
+          "type": "string",
+          "const": "end"
+        },
+        {
+          "description": "圆心或中心点（适用于 `circle2`、`arc2`、`line2`）。",
+          "type": "string",
+          "const": "center"
+        },
+        {
+          "description": "中点（适用于 `line2`、`arc2`）。",
+          "type": "string",
+          "const": "midpoint"
+        }
+      ]
     },
     "Vec3": {
       "description": "3D 向量（平移、方向等）。",

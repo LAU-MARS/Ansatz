@@ -127,4 +127,28 @@ assert.equal(shapeless.ok, false);
 assert.equal(shapeless.error.kind, 'invalid_json');
 
 console.log('error paths: ok=false(invalid_json) / inconsistent-with-diagnostics');
+// A shared fixed base must separate the two otherwise independent hinges.
+const zero = {x:0,y:0,z:0};
+const axis = {origin:zero, direction:{...zero, z:1}};
+const rig = {
+  entities: [1,2,3].map(id=>({id,geometry:{type:'rigid3',pose:{translation:zero,rotation:{vector:[0,0,0]}}}})),
+  constraints: [{id:1,kind:{type:'fixed',a:1}}, ...[2,3].map(id=>({id,
+    kind:{type:'revolute',a:1,b:id,a_axis:axis,b_axis:axis}}))],
+};
+const motion = wasm.advance({model:rig,joint_id:2,target:2,max:1,max_step:0.4});
+assert.equal(motion.result.reached,true);
+assert.equal(motion.result.limit,'max');
+assert.equal(motion.result.applied,1);
+assert.equal(wasm.advance({model:rig,joint_id:44,target:1}).ok,false);
+const compiled = new wasm.AssemblySession({model:rig});
+try {
+  assert.equal(compiled.snapshot().result.stats.components,2);
+  const moved = compiled.drive(2,0.6);
+  assert.equal(moved.result.stats.reused_components,1);
+  assert.deepEqual(moved.result.stats.affected_entities,[2]);
+  assert.equal(compiled.drive(42,1).ok,false);
+  assert.deepEqual(compiled.snapshot(),moved);
+} finally {
+  compiled.free();
+}
 console.log('wasm smoke: ALL PASS');

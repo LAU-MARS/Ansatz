@@ -63,10 +63,17 @@ export interface Entity {
   geometry: Geometry;
 }
 
+/** 预留草图选择器。当前求解路径会拒绝尚未实现的子元素语义。 */
+export type SubElement = 'start' | 'end' | 'center' | 'midpoint';
+type SubPair = { a_sub?: SubElement; b_sub?: SubElement };
+
 /** 数值输入必须有限；方向/法向必须非零，求解时归一化。 */
 export type ConstraintKind =
-  | { type: 'coincident'; a: EntityId; b: EntityId }
-  | { type: 'collinear'; a: EntityId; b: EntityId; c: EntityId }
+  | ({ type: 'coincident'; a: EntityId; b: EntityId } & SubPair)
+  | ({ type: 'collinear'; a: EntityId; b: EntityId; c: EntityId; c_sub?: SubElement } & SubPair)
+  | ({ type: 'horizontal' | 'vertical'; a: EntityId; b?: EntityId | null } & SubPair)
+  | { type: 'equal'; a: EntityId; b: EntityId }
+  | { type: 'radius'; a: EntityId; value: number }
   | { type: 'parallel'; a: EntityId; b: EntityId }
   | { type: 'perpendicular'; a: EntityId; b: EntityId }
   | { type: 'tangent'; a: EntityId; b: EntityId }
@@ -79,6 +86,8 @@ export type ConstraintKind =
       value: number;
       a_anchor?: Vec3;
       b_anchor?: Vec3;
+      a_sub?: SubElement;
+      b_sub?: SubElement;
     }
   | {
       type: 'angle';
@@ -90,8 +99,8 @@ export type ConstraintKind =
       a_dir?: Vec3;
       b_dir?: Vec3;
     }
-  | { type: 'symmetric'; a: EntityId; b: EntityId; about: EntityId }
-  | { type: 'fixed'; a: EntityId }
+  | ({ type: 'symmetric'; a: EntityId; b: EntityId; about: EntityId; about_sub?: SubElement } & SubPair)
+  | { type: 'fixed'; a: EntityId; sub?: SubElement }
   | { type: 'mate'; a: EntityId; b: EntityId; a_plane: Plane3; b_plane: Plane3 }
   /** 同轴要求两轴共线且同向；反向轴不满足。 */
   | { type: 'coaxial'; a: EntityId; b: EntityId; a_axis: Axis3; b_axis: Axis3 }
@@ -222,6 +231,54 @@ export interface ErrorPayload {
 }
 
 /** solve / solveJson 的统一信封：成功 { ok: true, result }，失败 { ok: false, error }。 */
-export type SolveEnvelope =
-  | { ok: true; result: SolveReport }
+export type ReportEnvelope<T> =
+  | { ok: true; result: T }
   | { ok: false; error: ErrorPayload };
+
+export type SolveEnvelope = ReportEnvelope<SolveReport>;
+export interface JointPhase { constraint_id: number; value: number }
+export interface MotionRequest {
+  model: AnsatzModel;
+  joint_id: number;
+  target: number;
+  min?: number | null;
+  max?: number | null;
+  max_step?: number | null;
+  phases?: JointPhase[];
+}
+export interface MotionReport {
+  report: SolveReport;
+  requested: number;
+  applied: number;
+  limit: 'min' | 'max' | null;
+  reached: boolean;
+  stopped: 'initial_pose' | 'branch_change' | 'singular' | 'phase_jump' | 'not_converged' | 'budget' | null;
+  phases: JointPhase[];
+  branch: -1 | 0 | 1 | null;
+  steps: number;
+  retries: number;
+}
+export interface AssemblyInput {
+  model: AnsatzModel;
+  welds?: [EntityId, EntityId][];
+}
+export interface IncrementalReport {
+  outcome: SolveOutcome;
+  entities: Entity[];
+  joints: JointState[];
+  dof_remaining: number;
+  max_residual: number;
+  stats: {
+    rigid_groups: number;
+    components: number;
+    tree_components: number;
+    solved_components: number;
+    reused_components: number;
+    propagated_joints: number;
+    iterations: number;
+    affected_components: number[];
+    affected_entities: EntityId[];
+  };
+}
+export type MotionEnvelope = ReportEnvelope<MotionReport>;
+export type IncrementalEnvelope = ReportEnvelope<IncrementalReport>;

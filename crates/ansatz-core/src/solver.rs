@@ -43,6 +43,7 @@ pub fn solve(model: &Model) -> Result<SolveReport, SolveError> {
             value,
             a_anchor,
             b_anchor,
+            ..
         } = &constraint.kind
         else {
             return Err(SolveError::UnsupportedConstraint {
@@ -282,7 +283,7 @@ pub fn solve(model: &Model) -> Result<SolveReport, SolveError> {
 }
 
 /// 结构与数值校验：必须在分流前执行，Rust API 与 JSON 外壳共用。
-fn validate(model: &Model) -> Result<(), SolveError> {
+pub(crate) fn validate(model: &Model) -> Result<(), SolveError> {
     if !model.params.tolerance.is_finite() || model.params.tolerance <= 0.0 {
         return Err(SolveError::InvalidModel {
             reason: String::from("params.tolerance 必须是有限的正数。"),
@@ -331,7 +332,22 @@ fn validate(model: &Model) -> Result<(), SolveError> {
             });
         }
         let context = format!("约束 {}（{}）", constraint.id, constraint.kind.kind_name());
+        // These selectors are reserved for the sketch path. Never silently
+        // turn a sub-element constraint into a whole-body one.
+        if matches!(
+            constraint.kind,
+            ConstraintKind::Fixed { sub: Some(_), .. }
+                | ConstraintKind::Distance { a_sub: Some(_), .. }
+                | ConstraintKind::Distance { b_sub: Some(_), .. }
+        ) {
+            return Err(SolveError::UnsupportedConstraint {
+                constraint_id: constraint.id,
+                constraint_kind: constraint.kind.kind_name().into(),
+                reason: String::from("当前求解路径不支持子元素选择器。"),
+            });
+        }
         match constraint.kind {
+            ConstraintKind::Radius { value, .. } => finite(&[value], &context)?,
             ConstraintKind::Distance {
                 value,
                 a_anchor,
@@ -402,6 +418,9 @@ fn validate(model: &Model) -> Result<(), SolveError> {
             } => finite_vecs(&[a_point, b_point], &context)?,
             ConstraintKind::Transmission { ratio, .. } => finite(&[ratio], &context)?,
             ConstraintKind::Coincident { .. }
+            | ConstraintKind::Horizontal { .. }
+            | ConstraintKind::Vertical { .. }
+            | ConstraintKind::Equal { .. }
             | ConstraintKind::Collinear { .. }
             | ConstraintKind::Parallel { .. }
             | ConstraintKind::Perpendicular { .. }

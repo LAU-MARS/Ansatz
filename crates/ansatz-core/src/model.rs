@@ -166,14 +166,45 @@ pub struct Entity {
     pub geometry: Geometry,
 }
 
+/// 2D 几何实体的子元素选择器（用于引用线段端点/中点、圆/圆弧的圆心、圆弧端点/中点）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+pub enum SubElement {
+    /// 起点（适用于 `line2`、`arc2`）。
+    Start,
+    /// 终点（适用于 `line2`、`arc2`）。
+    End,
+    /// 圆心或中心点（适用于 `circle2`、`arc2`、`line2`）。
+    Center,
+    /// 中点（适用于 `line2`、`arc2`）。
+    Midpoint,
+}
+
+impl SubElement {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SubElement::Start => "start",
+            SubElement::End => "end",
+            SubElement::Center => "center",
+            SubElement::Midpoint => "midpoint",
+        }
+    }
+}
+
 /// 约束种类与参数。
 ///
-/// 2D 草图约束与 3D 装配约束共用本枚举。2D 路径目前只支持
-/// [`ConstraintKind::Distance`] 的 `b = None`（到原点）形式；3D 路径支持
-/// distance / angle / fixed / mate / coaxial / 关节族 / transmission。
-/// 其余组合会被 [`crate::solve`](crate::solver::solve) 以
+/// 2D 草图约束与 3D 装配约束共用本枚举。
+/// - 2D 路径只求解点到原点的距离。其他草图类型与 [`SubElement`] 暂为模型预留。
+/// - 3D 路径支持：distance / angle / fixed / mate / coaxial / 关节族 / transmission。
+///
+/// 其余不兼容的实体-约束组合会被 [`crate::solve`](crate::solver::solve) 以
 /// [`SolveError::UnsupportedConstraint`](crate::report::SolveError::UnsupportedConstraint)
-/// 拒绝——这是「能力未实现」的工具级错误，不是求解失败。
+/// 拒绝——这是「能力未实现或不适用」的工具级错误，不是求解失败。
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(
@@ -182,40 +213,123 @@ pub struct Entity {
     serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum ConstraintKind {
-    /// 两实体重合（点-点，或点落在曲线/曲面上）。
-    Coincident { a: EntityId, b: EntityId },
-    /// 三点共线（c 落在 a、b 确定的直线上）。
+    /// 两实体或子元素重合（点-点重合，或点落在直线/圆/圆弧上）。
+    Coincident {
+        a: EntityId,
+        b: EntityId,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        a_sub: Option<SubElement>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b_sub: Option<SubElement>,
+    },
+    /// 三点共线（c 落在 a、b 确定的直线上，支持子元素点引用）。
     Collinear {
         a: EntityId,
         b: EntityId,
         c: EntityId,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        a_sub: Option<SubElement>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b_sub: Option<SubElement>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        c_sub: Option<SubElement>,
     },
     /// 两直线平行。
     Parallel { a: EntityId, b: EntityId },
-    /// 两元素垂直。
+    /// 两直线垂直。
     Perpendicular { a: EntityId, b: EntityId },
-    /// 相切。
+    /// 相切（直线与圆/圆弧，或两圆/圆弧外切/内切）。
     Tangent { a: EntityId, b: EntityId },
-    /// 距离。2D：`b = None` 表示到坐标原点。3D 装配：a、b 为两个 Rigid3，
-    /// 距离在**锚点**之间测量（体坐标系；缺省为各自原点）。
+    /// 2D 水平约束：单条 `line2` 水平（`b = None`），或两个 2D 点/子元素点 y 坐标相等。
+    Horizontal {
+        a: EntityId,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b: Option<EntityId>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        a_sub: Option<SubElement>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b_sub: Option<SubElement>,
+    },
+    /// 2D 竖直约束：单条 `line2` 竖直（`b = None`），或两个 2D 点/子元素点 x 坐标相等。
+    Vertical {
+        a: EntityId,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b: Option<EntityId>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        a_sub: Option<SubElement>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b_sub: Option<SubElement>,
+    },
+    /// 2D 圆或圆弧的半径约束。
+    Radius { a: EntityId, value: f64 },
+    /// 2D 等长 / 等半径约束（两线段等长、两圆/弧等半径，或线段长等于圆/弧半径）。
+    Equal { a: EntityId, b: EntityId },
+    /// 距离。2D：`b = None` 表示点（或子元素点）到坐标原点的距离；`b = Some` 表示点-点
+    /// 或点-线距离。3D 装配：a、b 为两个 Rigid3，距离在**锚点**之间测量（体坐标系；缺省为各自原点）。
     Distance {
         a: EntityId,
         b: Option<EntityId>,
         value: f64,
-        /// a 体上的锚点（体坐标系）；缺省 (0,0,0)。
+        /// a 体上的锚点（3D 体坐标系）；缺省 (0,0,0)。
         #[cfg_attr(
             feature = "serde",
             serde(default, skip_serializing_if = "Option::is_none")
         )]
         a_anchor: Option<Vec3>,
-        /// b 体上的锚点（体坐标系）；缺省 (0,0,0)。
+        /// b 体上的锚点（3D 体坐标系）；缺省 (0,0,0)。
         #[cfg_attr(
             feature = "serde",
             serde(default, skip_serializing_if = "Option::is_none")
         )]
         b_anchor: Option<Vec3>,
+        /// 2D 实体 a 的子元素选择器。
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        a_sub: Option<SubElement>,
+        /// 2D 实体 b 的子元素选择器。
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b_sub: Option<SubElement>,
     },
-    /// 角度（弧度）。2D：`b = None` 表示相对参考系（未实现）。
+    /// 角度（弧度）。2D：`a` 为 `line2`；`b = None` 表示相对 +x 轴有向角，`b = Some(line2)`
+    /// 表示两线段夹角（`[0, π]`）。
     /// 3D 装配：a、b 为两个 Rigid3，`a_dir`/`b_dir` 为非零参考方向
     /// （求解时归一化）。容差按真实夹角误差（弧度）检查；0/π 的方向对齐
     /// 消去两个转动自由度，其他角度通常消去一个。
@@ -234,14 +348,36 @@ pub enum ConstraintKind {
         )]
         b_dir: Option<Vec3>,
     },
-    /// a 与 b 关于 about（点/线/面）对称。
+    /// a 与 b 关于 about（对称中心点或对称轴线）对称。
     Symmetric {
         a: EntityId,
         b: EntityId,
         about: EntityId,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        a_sub: Option<SubElement>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b_sub: Option<SubElement>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        about_sub: Option<SubElement>,
     },
-    /// 固定 a 的当前位形（不参与求解，自由度被结构性消去）。
-    Fixed { a: EntityId },
+    /// 固定 a 的当前位形（`sub = None` 时结构性消去整个实体自由度；`sub = Some` 时锁定指定 2D 子元素点）。
+    Fixed {
+        a: EntityId,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        sub: Option<SubElement>,
+    },
     /// 3D 装配：两面贴合——两面在世界系重合且法向相反（消 3 个自由度：
     /// 法向平移 1 + 法向转动 2）。平面几何在各自**体坐标系**内给出。
     Mate {
@@ -377,6 +513,10 @@ impl ConstraintKind {
             ConstraintKind::Parallel { .. } => "parallel",
             ConstraintKind::Perpendicular { .. } => "perpendicular",
             ConstraintKind::Tangent { .. } => "tangent",
+            ConstraintKind::Horizontal { .. } => "horizontal",
+            ConstraintKind::Vertical { .. } => "vertical",
+            ConstraintKind::Radius { .. } => "radius",
+            ConstraintKind::Equal { .. } => "equal",
             ConstraintKind::Distance { .. } => "distance",
             ConstraintKind::Angle { .. } => "angle",
             ConstraintKind::Symmetric { .. } => "symmetric",

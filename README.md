@@ -34,7 +34,17 @@ coaxial, distance (**anchored**), angle, and fixed.
 - **Transmission coupling**: the `transmission` constraint enforces
   `θ_b = ratio · θ_a` between two different revolute joints (gears/belts;
   external meshing is a negative ratio). The difference is reduced modulo
-  `2π`; continuous, unwrapped phase tracking is not implemented.
+  `2π` in the single-pose `solve` API.
+
+### Interactive 3D assemblies (development build)
+
+The new Rust, CLI and WASM entry points support two workflows.
+`advance` accepts a previous pose and explicit unwrapped phases, limits the
+selected drive and checks the assembly branch of a grounded planar four-bar.
+`CompiledAssembly` (WASM `AssemblySession`) merges explicit welds, splits
+independent components at ground and reuses unaffected solutions on drive edits.
+The two workflows are separate. See the [Fusion 360 lab](scripts/fusion360/README.md)
+for eight offline, interactive scenes, batch tests and known limits.
 
 Numerical core: Levenberg–Marquardt with analytic Jacobians in the local SO(3)
 tangent space and SVD-damped steps. Translation and rotation column triplets
@@ -227,7 +237,7 @@ criteria. Its current sequence is:
 The separate evolve track remains at Stage A: baseline evaluation, lineage
 recording, and listing manual proposals. Automatic apply/build, LLM proposals,
 and corpus co-evolution are planned stages with additional evaluator and
-execution requirements. HarmonyOS delivery, joint limits, screw joints,
+execution requirements. HarmonyOS delivery, passive joint limits, screw joints,
 splines, and URDF import are future work, not evidence of current capability.
 
 ## Acknowledgements

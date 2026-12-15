@@ -23,6 +23,7 @@ ADR 记录影响接口、数值行为或长期演进的重要选择，解释为�
 | [0006](0006-evidence-limited-conflict-diagnostics.md) | 冲突诊断限定于可证明的矛盾 | 已采纳，回溯记录 | 2026-10-13 |
 | [0007](0007-independent-geometry-evaluator.md) | 独立几何裁判与 Stage A 黑盒评测实验区 | 已采纳，回溯记录 | 2026-10-13 |
 | [0008](0008-onshape-first-integration.md) | 未来 CAD 集成优先 Onshape | 未来集成的已采纳方向 | 2026-10-13 |
+| [0009](0009-assembly-motion-and-sessions.md) | 显式运动状态与可回滚的增量装配会话 | 已采纳，开发版 | 2026-12-15 |
 
 ## 新增记录
 

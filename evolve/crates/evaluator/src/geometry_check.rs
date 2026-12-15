@@ -95,7 +95,7 @@ pub fn validate_report(model: &Model, report: &SolveReport) -> Vec<String> {
         {
             failures.push(format!("语料约束 id={} 重复", constraint.id));
         }
-        if let ConstraintKind::Fixed { a } = constraint.kind {
+        if let ConstraintKind::Fixed { a, sub: None } = constraint.kind {
             if input_entities.get(&a) != entities.get(&a) {
                 failures.push(format!("fixed 约束 {} 的实体 {a} 被改变", constraint.id));
             }
@@ -318,6 +318,8 @@ fn validate_model_domain(model: &Model, entities: &Entities) -> Vec<String> {
                 b,
                 a_anchor,
                 b_anchor,
+                a_sub: None,
+                b_sub: None,
                 ..
             } => {
                 if matches!(entities.get(&a), Some(Geometry::Point2 { .. })) {
@@ -345,7 +347,7 @@ fn validate_model_domain(model: &Model, entities: &Entities) -> Vec<String> {
             | ConstraintKind::Cylindrical { a, b, .. }
             | ConstraintKind::Prismatic { a, b, .. }
             | ConstraintKind::Spherical { a, b, .. } => Some((a, b)),
-            ConstraintKind::Fixed { a } => {
+            ConstraintKind::Fixed { a, sub: None } => {
                 if !matches!(entities.get(&a), Some(Geometry::Rigid3 { .. })) {
                     failures.push(format!("约束 {} 的 fixed 实体不是 rigid3", constraint.id));
                 }
@@ -380,7 +382,7 @@ fn check_constraint(
     tol: f64,
 ) -> Result<(), String> {
     match kind {
-        ConstraintKind::Fixed { a } => {
+        ConstraintKind::Fixed { a, sub: None } => {
             pose(entities, a)?;
             Ok(()) // Exact invariance was checked against the input above.
         }
@@ -390,6 +392,8 @@ fn check_constraint(
             value,
             a_anchor,
             b_anchor,
+            a_sub: None,
+            b_sub: None,
         } => {
             if !value.is_finite() || value < 0.0 {
                 return Err("distance 的目标必须是有限非负数".into());

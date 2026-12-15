@@ -13,6 +13,10 @@
 //! 「求解失败」与「工具错误」严格区分：前者是求解器对几何事实的陈述，
 //! 消费方仍应读取 stdout 的诊断；后者是输入或环境问题。
 
+use ansatz_core::{
+    incremental::{AssemblyInput, CompiledAssembly, IncrementalReport},
+    motion::{advance, MotionReport, MotionRequest},
+};
 use ansatz_core::{solve, Model, SolveError, SolveOutcome};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::io::{Read, Write};
@@ -32,6 +36,13 @@ struct Cli {
 enum Command {
     /// 从 stdin 读取模型 JSON，求解并把报告 JSON 打到 stdout
     Solve,
+    /// 从 stdin 读取 MotionRequest，沿连续路径推进一个关节
+    Advance,
+    /// 编译装配，按顺序执行零到多个 --drive ID=TARGET 并逐行输出报告
+    Incremental {
+        #[arg(long, value_parser = parse_drive)]
+        drive: Vec<(u32, f64)>,
+    },
     /// 导出 JSON Schema（与 schema/ 目录下已提交契约比对，CI 防漂移）
     ExportSchema {
         /// 导出哪份契约
@@ -46,15 +57,83 @@ enum SchemaOutput {
     Model,
     /// 输出报告契约（SolveReport，含 Diagnostics）
     SolveReport,
+    MotionRequest,
+    MotionReport,
+    AssemblyInput,
+    IncrementalReport,
 }
 
 fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Solve => cmd_solve(),
+        Command::Advance => cmd_advance(),
+        Command::Incremental { drive } => cmd_incremental(&drive),
         Command::ExportSchema { which } => cmd_export_schema(which),
     };
     std::process::exit(code);
+}
+
+fn parse_drive(value: &str) -> Result<(u32, f64), String> {
+    let (id, target) = value.split_once('=').ok_or("expected ID=TARGET")?;
+    Ok((
+        id.parse().map_err(|_| "invalid joint id")?,
+        target.parse().map_err(|_| "invalid target")?,
+    ))
+}
+
+fn request<T: serde::de::DeserializeOwned>() -> Result<T, i32> {
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| tool_error("io_error", &e.to_string()))?;
+    serde_json::from_str(&input).map_err(|e| tool_error("invalid_json", &e.to_string()))
+}
+
+fn emit(report: &impl serde::Serialize, success: bool) -> i32 {
+    match serde_json::to_string(report) {
+        Ok(json) => match writeln!(std::io::stdout(), "{json}") {
+            Ok(()) => i32::from(!success),
+            Err(e) => tool_error("io_error", &e.to_string()),
+        },
+        Err(e) => tool_error("serialization", &e.to_string()),
+    }
+}
+
+fn cmd_advance() -> i32 {
+    let input = match request::<MotionRequest>() {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+    match advance(&input) {
+        Ok(r) => emit(&r, r.reached && r.report.outcome == SolveOutcome::Converged),
+        Err(e) => tool_error(e.kind_name(), &e.human_message()),
+    }
+}
+
+fn cmd_incremental(drives: &[(u32, f64)]) -> i32 {
+    let input = match request::<AssemblyInput>() {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+    let mut session = match CompiledAssembly::compile(input) {
+        Ok(s) => s,
+        Err(e) => return tool_error(e.kind_name(), &e.human_message()),
+    };
+    let initial = session.snapshot();
+    if drives.is_empty() || initial.outcome != SolveOutcome::Converged {
+        return emit(&initial, initial.outcome == SolveOutcome::Converged);
+    }
+    for &(id, target) in drives {
+        let code = match session.drive(id, target) {
+            Ok(r) => emit(&r, r.outcome == SolveOutcome::Converged),
+            Err(e) => tool_error(e.kind_name(), &e.human_message()),
+        };
+        if code != 0 {
+            return code;
+        }
+    }
+    0
 }
 
 fn cmd_solve() -> i32 {
@@ -102,6 +181,18 @@ fn tool_error(kind: &str, message: &str) -> i32 {
 
 fn cmd_export_schema(which: SchemaOutput) -> i32 {
     let schema_json = match which {
+        SchemaOutput::MotionRequest => {
+            serde_json::to_string_pretty(&schemars::schema_for!(MotionRequest))
+        }
+        SchemaOutput::MotionReport => {
+            serde_json::to_string_pretty(&schemars::schema_for!(MotionReport))
+        }
+        SchemaOutput::AssemblyInput => {
+            serde_json::to_string_pretty(&schemars::schema_for!(AssemblyInput))
+        }
+        SchemaOutput::IncrementalReport => {
+            serde_json::to_string_pretty(&schemars::schema_for!(IncrementalReport))
+        }
         SchemaOutput::Model => serde_json::to_string_pretty(&schemars::schema_for!(Model)),
         SchemaOutput::SolveReport => {
             serde_json::to_string_pretty(&schemars::schema_for!(ansatz_core::SolveReport))

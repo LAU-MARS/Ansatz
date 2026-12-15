@@ -244,17 +244,19 @@ impl ErrorPayload {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct Envelope {
+pub struct ReportEnvelope<T> {
     pub ok: bool,
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
-    pub result: Option<SolveReport>,
+    pub result: Option<T>,
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub error: Option<ErrorPayload>,
 }
 
-impl Envelope {
+pub type Envelope = ReportEnvelope<SolveReport>;
+
+impl<T> ReportEnvelope<T> {
     /// 成功信封。
-    pub fn ok(report: SolveReport) -> Self {
+    pub fn ok(report: T) -> Self {
         Self {
             ok: true,
             result: Some(report),

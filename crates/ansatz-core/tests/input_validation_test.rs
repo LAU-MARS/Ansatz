@@ -27,6 +27,8 @@ fn point_distance(x: f64, y: f64, distances: &[f64]) -> Model {
                     value,
                     a_anchor: None,
                     b_anchor: None,
+                    a_sub: None,
+                    b_sub: None,
                 },
                 label: None,
             })
@@ -243,6 +245,8 @@ fn every_constraint_numeric_field_rejects_nonfinite_rust_api_input() {
             value: 1.0,
             a_anchor: Some(anchor),
             b_anchor: Some(anchor),
+            a_sub: None,
+            b_sub: None,
         },
         ConstraintKind::Angle {
             a: 1,

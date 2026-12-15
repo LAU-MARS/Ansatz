@@ -4,8 +4,12 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn run_cli(stdin_data: &str) -> (i32, String, String) {
+    run_command(&["solve"], stdin_data)
+}
+
+fn run_command(args: &[&str], stdin_data: &str) -> (i32, String, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ansatz-cli"))
-        .arg("solve")
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -23,6 +27,53 @@ fn run_cli(stdin_data: &str) -> (i32, String, String) {
         String::from_utf8(out.stdout).unwrap(),
         String::from_utf8(out.stderr).unwrap(),
     )
+}
+
+#[test]
+fn motion_and_incremental_exit_contracts() {
+    use serde_json::{json, Value};
+    let origin = json!({"x":0,"y":0,"z":0});
+    let axis = json!({"origin":origin,"direction":{"x":0,"y":0,"z":1}});
+    let body = |id: u32| {
+        json!({"id":id,"geometry":{"type":"rigid3",
+        "pose":{"translation":origin,"rotation":{"vector":[0,0,0]}}}})
+    };
+    let model = json!({"entities":[body(1),body(2)], "constraints":[
+        {"id":1,"kind":{"type":"fixed","a":1}},
+        {"id":2,"kind":{"type":"revolute","a":1,"b":2,"a_axis":axis,"b_axis":axis}}
+    ]});
+    let mut request = json!({"model":model,"joint_id":2,"target":2,"max":1});
+    let (code, line, _) = run_command(&["advance"], &request.to_string());
+    assert_eq!(code, 0);
+    let r: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(r["limit"], "max");
+    assert_eq!(r["applied"], 1.0);
+    request["max_step"] = json!(1e-12);
+    let (code, line, _) = run_command(&["advance"], &request.to_string());
+    assert_eq!(code, 1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&line).unwrap()["stopped"],
+        "budget"
+    );
+    let input = json!({"model":model}).to_string();
+    let (code, lines, _) =
+        run_command(&["incremental", "--drive", "2=1", "--drive", "2=1"], &input);
+    assert_eq!(code, 0);
+    let reports: Vec<Value> = lines
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0]["stats"]["solved_components"], 1);
+    assert_eq!(reports[1]["stats"]["reused_components"], 1);
+    assert_eq!(reports[0]["entities"], reports[1]["entities"]);
+    let (code, out, err) = run_command(&["incremental", "--drive", "99=1"], &input);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert_eq!(
+        serde_json::from_str::<Value>(&err).unwrap()["kind"],
+        "invalid_model"
+    );
 }
 
 #[test]
