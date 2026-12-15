@@ -143,9 +143,9 @@ impl MotionRequest {
 // 直接从真实坐标构造平行轴四杆的分支判据。固定支点分别记 A、B，
 // 输入活动点 E，从动活动点 F。若 F 越过 EB，则切换了两圆交点的解支。
 #[derive(Clone, Copy)]
-struct Hinge {
-    body: usize,
-    axis: Axis3,
+pub(crate) struct Hinge {
+    pub(crate) body: usize,
+    pub(crate) axis: Axis3,
 }
 
 impl Hinge {
@@ -166,7 +166,7 @@ impl Hinge {
     }
 }
 
-struct FourBar {
+pub(crate) struct FourBar {
     hinges: [Hinge; 4],
     drive_sign: f64,
 }
@@ -220,17 +220,31 @@ impl FourBar {
             return None;
         }
         let hinges: [Hinge; 4] = hinges.try_into().ok()?;
-        let normal = hinges[0].world(&model.entities).1;
+        Self::planar(hinges, &model.entities, drive_sign)
+    }
+
+    pub(crate) fn planar(hinges: [Hinge; 4], entities: &[Entity], drive_sign: f64) -> Option<Self> {
+        let normal = hinges[0].world(entities).1;
         if hinges[1..]
             .iter()
-            .any(|h| v3::norm(v3::cross(normal, h.world(&model.entities).1)) > 1e-7)
+            .any(|h| v3::norm(v3::cross(normal, h.world(entities).1)) > 1e-7)
         {
             return None;
         }
         Some(Self { hinges, drive_sign })
     }
 
-    fn side(&self, entities: &[Entity], tolerance: f64) -> i8 {
+    /// Parallel plates can share both hinge lines. A four-edge walk with
+    /// zero-length links has no pair of circle intersections to distinguish.
+    pub(crate) fn has_four_links(&self, entities: &[Entity], tolerance: f64) -> bool {
+        let points = self.hinges.map(|h| h.world(entities));
+        (0..4).all(|i| {
+            let link = v3::sub(points[i].0, points[(i + 1) % 4].0);
+            v3::norm(v3::cross(points[0].1, link)) > tolerance
+        })
+    }
+
+    pub(crate) fn side(&self, entities: &[Entity], tolerance: f64) -> i8 {
         let [(_, n), (e, _), (f, _), (b, _)] = self.hinges.map(|h| h.world(entities));
         let normal = v3::cross(n, v3::sub(b, e));
         let distance = v3::dot(v3::sub(f, e), normal) / v3::norm(normal);
@@ -246,7 +260,7 @@ impl FourBar {
     /// 只比较两端的侧别可能跨过两个死点之间无法闭合的角度区间。
     /// EB 是以 E、B 为圆心的两圆心距。它的极值仅出现在输入杆和机架共线处。
     /// 检查目标和扫过的极值，防止用大步“跳过”无解区，复杂度与圈数无关。
-    fn crosses_toggle(&self, entities: &[Entity], delta: f64, tol: f64) -> bool {
+    pub(crate) fn crosses_toggle(&self, entities: &[Entity], delta: f64, tol: f64) -> bool {
         let [(a, n), (e, _), (f, _), (b, _)] = self.hinges.map(|h| h.world(entities));
         let planar = |u, v| v3::cross(n, v3::sub(u, v));
         let base = planar(b, a);

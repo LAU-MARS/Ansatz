@@ -36,10 +36,10 @@ Fusion 样本 `60738_365811c2` 由初始位姿直接驱动到 90° 时，从动�
 增量入口沿用主值，不自动执行运动入口的限位和分支检查。增量报告的 DOF 与残差针对合并后
 的模型，复核刚接还须检查展开后的成员。没有实现从任意约束推断刚性、碰撞或动力学。
 
-当需要在同一次编辑中组合多圈传动、被动限位和多个闭环时，重新评估统一状态模型和会话失效规则。
+后续 [ADR 0010](0010-tracked-assembly-motion.md) 增加了组合多圈传动、被动限位和部分闭环检查的会话。本文描述的两条独立路径仍可使用。
 
 ## 证据
 
 - [运动回归](../../crates/ansatz-core/tests/motion.rs) 与 [增量回归](../../crates/ansatz-core/tests/incremental.rs)
 - [独立姿态和速度秩检查](../../scripts/fusion360/bench_check.py) 与 [刚接、缓存检查](../../scripts/fusion360/bench_incremental.py)
-- [三阶段复现方法](../../scripts/fusion360/README.md) 与 [CLI 和 WASM 对照](../../scripts/fusion360/lab_parity.mjs)
+- [实验室复现方法](../../scripts/fusion360/README.md) 与 [CLI 和 WASM 对照](../../scripts/fusion360/lab_parity.mjs)

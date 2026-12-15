@@ -28,6 +28,9 @@ canvas:active{cursor:grabbing}.tools{position:absolute;right:3%;top:18px;z-index
 .help{position:absolute;bottom:10px;left:3%;color:var(--muted);font-size:12px;pointer-events:none}
 #state{display:flex;align-items:center;position:absolute;top:21px;left:3%;font-size:13px;color:var(--green);pointer-events:none;max-width:63%;z-index:2;white-space:pre-line;background:#f2faf7da;border:1px solid #c9e5dc;border-radius:20px;padding:4px 11px}
 #state.error{color:#8a351d;background:#ffefe7;border-color:#f9c5b3;border-radius:6px}#state:before{content:"";width:7px;height:7px;flex-shrink:0;border-radius:50%;background:currentColor;margin-right:7px}
+#state.stop{color:#82400b;background:#fff4df;border-color:#efc07e}
+#mode{display:flex;gap:6px;margin-top:10px}#mode button{flex:1;font-size:13px;padding:6px}
+#value[data-target]::before{content:"目标 ";font:13px "Microsoft YaHei",sans-serif;color:var(--muted)}
 .rail{margin:0 3% 3%;background:white;border:1px solid #d5e2e9;border-radius:12px;padding:15px 20px;gap:18px;box-shadow:0 6px 24px #1832470a}
 #play{border-radius:50%;width:45px;height:45px;padding:0;border:0;background:var(--green);color:white;display:grid;place-items:center;flex-shrink:0}
 #play:hover{background:#005545}
@@ -45,6 +48,12 @@ select{width:100%}#actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 #stats{padding:14px;border-radius:8px;background:#f1f6f8;border:1px solid #dae6ec}
 #stats strong{font:600 24px Consolas,monospace;display:block;color:var(--green)}
 #stats button{font-size:13px;width:100%;margin-top:8px}
+aside[data-loop]{gap:12px;padding-top:16px}
+aside[data-loop] .area{padding-top:9px}
+aside[data-loop] .row{margin-top:5px}
+aside[data-loop] #actions button{flex:1;padding:5px 3px;white-space:nowrap}
+aside[data-loop] #stats{padding:10px}
+aside[data-loop] #stats p{line-height:1.55;margin-top:5px}
 footer{margin-top:auto;color:#617689;font-size:11px;line-height:1.7}a{color:var(--green)}
 dialog{color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(900px,95vw);padding:22px;max-height:88vh}dialog::backdrop{background:#10283b77}dialog select{width:auto}table{border-collapse:collapse;font-size:13px;width:100%;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{background:#f4f8fa;position:sticky;top:0}.scroll{overflow:auto;max-height:52vh;margin-top:12px}
 @media(max-width:1080px){.version,.brand small{display:none}nav button{padding:0 12px}.rail{gap:12px;padding:12px}.tools button{padding:6px 8px}}
@@ -52,7 +61,7 @@ dialog{color:var(--ink);border:1px solid var(--line);border-radius:12px;width:mi
 </style>
 <header>
  <div class="brand"><svg viewBox="0 0 34 34" fill="none" stroke="#75e4d0" stroke-width="2.8"><path d="M4 26 16 5l13 21H4Zm6-10 13 1-7 10"/><g fill="#10283b"><circle cx="16" cy="6" r="3"/><circle cx="5" cy="26" r="3"/><circle cx="29" cy="26" r="3"/></g></svg>Ansatz<small>三维装配实验室</small></div>
- <nav aria-label="研发阶段"><button data-stage="1"><i>01</i>装配评测</button><button data-stage="2"><i>02</i>连续运动</button><button data-stage="3"><i>03</i>增量求解</button></nav>
+ <nav aria-label="研发阶段"><button data-stage="1"><i>01</i>装配评测</button><button data-stage="2"><i>02</i>连续运动</button><button data-stage="3"><i>03</i>增量求解</button><button data-stage="4"><i>04</i>闭环复测</button></nav>
  <div class="version"><i class="dot"></i><span id="version">WASM</span></div>
 </header>
 <main>
@@ -72,7 +81,9 @@ dialog{color:var(--ink);border:1px solid var(--line);border-radius:12px;width:mi
  <aside>
   <div><div id="code"></div><h1 id="title"></h1><p id="description"></p></div>
   <div class="area"><div class="section"><b>驱动关节</b><small id="driverType"></small></div>
-   <select id="joint" aria-label="选择驱动关节"></select><div id="actions"></div><div id="readings"></div>
+   <select id="joint" aria-label="选择驱动关节"></select>
+   <div id="mode" hidden><button id="tracked">连续保护</button><button id="raw">直接增量</button></div>
+   <div id="actions"></div><div id="readings"></div>
   </div>
   <div class="area"><div class="section"><b id="metricsHeading">求解诊断</b><small id="duration"></small></div><div id="diagnostics"></div></div>
   <div id="stats"></div>
@@ -80,7 +91,7 @@ dialog{color:var(--ink);border:1px solid var(--line);border-radius:12px;width:mi
  </aside>
 </main>
 <dialog id="cases">
- <div class="section"><b>第 04 卷 · 100 个含活动关节的装配</b><button id="close">关闭</button></div>
+ <div class="section"><b id="tableTitle"></b><button id="close">关闭</button></div>
  <p id="details"></p>
  <div class="section"><select id="filter" aria-label="筛选评测结果"><option value="all">全部记录</option><option value="subset">仅转动副与移动副</option><option value="fail">整体求解未通过或未执行</option><option value="incFail">增量求解未通过或未执行</option><option value="issues">源几何待复核</option><option value="loop">逐个驱动闭环关节</option></select><span id="total"></span></div>
  <div class="scroll"><table><thead id="columns"></thead><tbody id="caseRows"></tbody></table></div>

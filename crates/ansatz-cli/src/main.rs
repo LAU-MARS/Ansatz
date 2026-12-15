@@ -16,6 +16,7 @@
 use ansatz_core::{
     incremental::{AssemblyInput, CompiledAssembly, IncrementalReport},
     motion::{advance, MotionReport, MotionRequest},
+    tracking::{MotionSession, TrackedPath, TrackedReport, TrackingInput},
 };
 use ansatz_core::{solve, Model, SolveError, SolveOutcome};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -43,6 +44,14 @@ enum Command {
         #[arg(long, value_parser = parse_drive)]
         drive: Vec<(u32, f64)>,
     },
+    /// 连续增量驱动。每个目标一行，首次受阻时返回最后合法姿态并退出 1
+    Track {
+        #[arg(long, required = true, value_parser = parse_drive)]
+        drive: Vec<(u32, f64)>,
+        /// 输出每个目标的所有已接受子步及最终报告
+        #[arg(long)]
+        trace: bool,
+    },
     /// 导出 JSON Schema（与 schema/ 目录下已提交契约比对，CI 防漂移）
     ExportSchema {
         /// 导出哪份契约
@@ -61,6 +70,9 @@ enum SchemaOutput {
     MotionReport,
     AssemblyInput,
     IncrementalReport,
+    TrackingInput,
+    TrackedReport,
+    TrackedPath,
 }
 
 fn main() {
@@ -69,6 +81,7 @@ fn main() {
         Command::Solve => cmd_solve(),
         Command::Advance => cmd_advance(),
         Command::Incremental { drive } => cmd_incremental(&drive),
+        Command::Track { drive, trace } => cmd_track(&drive, trace),
         Command::ExportSchema { which } => cmd_export_schema(which),
     };
     std::process::exit(code);
@@ -136,6 +149,32 @@ fn cmd_incremental(drives: &[(u32, f64)]) -> i32 {
     0
 }
 
+fn cmd_track(drives: &[(u32, f64)], trace: bool) -> i32 {
+    let input = match request::<TrackingInput>() {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+    let mut session = match MotionSession::compile(input) {
+        Ok(s) => s,
+        Err(e) => return tool_error(e.kind_name(), &e.human_message()),
+    };
+    for &(id, target) in drives {
+        let code = if trace {
+            session
+                .drive_traced(id, target)
+                .map(|p| emit(&p, p.result.reached))
+        } else {
+            session.drive(id, target).map(|r| emit(&r, r.reached))
+        };
+        match code {
+            Ok(0) => {}
+            Ok(code) => return code,
+            Err(e) => return tool_error(e.kind_name(), &e.human_message()),
+        }
+    }
+    0
+}
+
 fn cmd_solve() -> i32 {
     let mut input = String::new();
     if let Err(e) = std::io::stdin().read_to_string(&mut input) {
@@ -192,6 +231,15 @@ fn cmd_export_schema(which: SchemaOutput) -> i32 {
         }
         SchemaOutput::IncrementalReport => {
             serde_json::to_string_pretty(&schemars::schema_for!(IncrementalReport))
+        }
+        SchemaOutput::TrackingInput => {
+            serde_json::to_string_pretty(&schemars::schema_for!(TrackingInput))
+        }
+        SchemaOutput::TrackedReport => {
+            serde_json::to_string_pretty(&schemars::schema_for!(TrackedReport))
+        }
+        SchemaOutput::TrackedPath => {
+            serde_json::to_string_pretty(&schemars::schema_for!(TrackedPath))
         }
         SchemaOutput::Model => serde_json::to_string_pretty(&schemars::schema_for!(Model)),
         SchemaOutput::SolveReport => {

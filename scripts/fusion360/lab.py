@@ -1,4 +1,4 @@
-"""Build the three-stage offline WASM laboratory using the real Gallery OBJ files."""
+"""Build the four-stage offline WASM laboratory using the real Gallery OBJ files."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ import subprocess
 import numpy as np
 
 import door
+from fusion_adapter import occurrence_frames, xyz
 import gears
 import gallery
 from run import ROOT, WORK, build_page, mesh, save
@@ -24,9 +25,11 @@ ENGINE = "55627_971fde61"
 GRIP = "56366_f2495266"
 DOOR = "53060_44095911"
 ROLLER = gears.SAMPLE
+LEVER = "56344_3a89f085"
+PEDAL = "56433_67c97ec6"
 
-# Only these flat assemblies are rendered. Every point is transformed into the
-# solved body's initial coordinate system exactly once, before bundling.
+# Every point is transformed into the solved body's initial coordinate system
+# exactly once, before bundling. Nested instances inherit their parent's axes.
 STEEL, NAVY, ORANGE, TEAL, BLUE = "#a5b6c2", "#425a6f", "#f68c3e", "#12a495", "#5487b8"
 
 
@@ -50,6 +53,10 @@ def style(sample, name, group):
         return STEEL if group == 1 else TEAL if group in (22, 23, 21, 19) else NAVY
     if sample == ROLLER:
         return {1: BLUE, 2: TEAL, 6: ORANGE, 3: STEEL}.get(group, NAVY)
+    if sample == PEDAL:
+        return {1: ORANGE, 2: STEEL, 3: BLUE, 6: NAVY, 9: ORANGE, 11: TEAL}.get(group, NAVY)
+    if sample == LEVER:
+        return {1: NAVY, 4: TEAL, 5: ORANGE, 7: ORANGE, 8: BLUE}.get(group, STEEL)
     if "Piston" in name:
         return TEAL
     if "Crankshaft" in name or "Gear" in name:
@@ -62,31 +69,74 @@ def style(sample, name, group):
 def mapped(sample, stage, key, title, caption, view, drives, *, up=(0, 1, 0)):
     obj = MODELS / sample
     data = json.loads((obj / "assembly.json").read_bytes())
-    if any(data["tree"]["root"].values()):
-        raise ValueError(f"{sample} requires nested transform support")
     m = json.loads((BENCH / sample / "mapping.json").read_bytes())
-    model = m["rawModel" if stage == 3 else "model"]
+    positions, axes = occurrence_frames(data, {k: o["id"] for k, o in m["occurrences"].items()})
+    model = m["rawModel" if stage >= 3 else "model"]
     centers = {e["id"]: gears.xyz(e["geometry"]["pose"]["translation"]) for e in model["entities"]}
     parts = []
     for uuid, occ in data["occurrences"].items():
         info = m["occurrences"][uuid]
-        group, eid = info["group"], info["id" if stage == 3 else "group"]
+        group, eid = info["group"], info["id" if stage >= 3 else "group"]
+        transform = {c + "_axis": xyz(axes[uuid][:, i]) for i, c in enumerate("xyz")}
+        transform["origin"] = xyz(positions[info["id"]])
+        if stage >= 3 and not np.allclose(centers[eid], positions[eid], rtol=0, atol=1e-9):
+            raise ValueError(f"{sample} instance {eid} has stale mapping coordinates")
         name = occ["name"]
-        for body, flags in occ["bodies"].items():
+        for body, flags in occ.get("bodies", {}).items():
             if not (flags["is_visible"] and occ["is_visible"]):
                 continue
             filename = data["bodies"][body]["obj"]
             if Path(filename).name != filename:
                 raise ValueError("Invalid OBJ path")
             part = dict(entity=eid, group=group, name=name, color=style(sample, name, group),
-                        transform=occ["transform"], center=centers[eid].tolist(),
+                        transform=transform, center=centers[eid].tolist(),
                         casing=name.lower().startswith(("housing", "handle plates", "podstawa",
-                                                       "upper housing", "down housing")))
+                                                       "upper housing", "down housing",
+                                                       "container:", "wall:", "link cover:")))
             parts.append(mesh(obj / filename, part))
     return dict(id=sample, stage=stage, key=key, title=title, caption=caption,
                 model=model, drives=drives, parts=parts, joints=m["joints"],
                 view=view, up=up, count=len(data["occurrences"]), groups=len(m["model"]["entities"]),
-                sourceIssues=len(m["sourceIssues"]), welds=m["welds"] if stage == 3 else [])
+                sourceIssues=len(m["sourceIssues"]), welds=m["welds"] if stage >= 3 else [],
+                representatives=[e["id"] for e in m["model"]["entities"]])
+
+
+def loop_scenes(examples):
+    baseline = json.loads(Path(__file__).with_name("loop_cases.json").read_bytes())
+    probes = [c for c in baseline if c["status"] != "passed" or c.get("sweep")]
+    scenes = [
+        mapped(PEDAL, 4, "loop-pedal", "脚踏翻盖",
+               "观察盖板 Rev24 的从动角。按导出姿态假定零位，允许 0° 至 65°。切换 Rev8 可观察大步转动。",
+               [1.6, .65, 1], []),
+        mapped(LEVER, 4, "loop-lever", "双臂连杆",
+               "两根连杆共用铰轴。先向负角度驱动，再请求 +5°，观察接近闭环可达边界时的姿态。",
+               [.36, .62, 1.7], []),
+    ]
+    # Share meshes with stages two and three. The four-bar has no welds, so its
+    # merged and raw body coordinates coincide.
+    for key, caption in [
+        ("engine", "两组曲轴均保留被动自由度。运行往返测试，检查回到零位时的位移。"),
+        ("grip", "轮流选择三个铰点，比较两种求解方式回到零位时的位移。夹爪两侧独立驱动。"),
+        ("bar", "额外反例。直接求解可到达 +5°，中间却有无法闭合的角度。检查连续运动会在哪里停下。"),
+    ]:
+        original = next(s for s in examples if s["key"] == key)
+        scenes.append(dict(original, key="loop-" + key, sharedParts=key, stage=4, caption=caption))
+    for scene in scenes:
+        scene["limits"] = [dict(joint_id=j["id"], min=j["min"], max=j["max"])
+                           for j in scene["joints"] if not j["internal"]
+                           and j["type"] in ("revolute", "prismatic")
+                           and (j["min"] is not None or j["max"] is not None)]
+        scene["drives"] = [[c["driver"], "sweep" if c.get("sweep") else c["status"], -5, 5, 0]
+                           for c in probes if c["id"] == scene["id"]]
+        scene["oldDriftCm"] = {c["driver"]: c["driftCm"] for c in probes
+                               if c["id"] == scene["id"] and "driftCm" in c}
+        if scene["id"] == BAR:
+            mapping = json.loads((BENCH / BAR / "mapping.json").read_bytes())
+            if scene["model"] != mapping["rawModel"] or scene["welds"] != mapping["welds"]:
+                raise ValueError("Closed-loop probes require original instance frames")
+    if sum(len(s["drives"]) for s in scenes) != len(probes):
+        raise ValueError("Missing scene for a closed-loop regression")
+    return scenes
 
 
 def special(sample, key, title, caption, view, up, drives):
@@ -105,7 +155,7 @@ def special(sample, key, title, caption, view, up, drives):
 def scenes():
     # Drive metadata defines only the controls and the initial view. No pose
     # curves are shipped. Angles are degrees, lengths millimetres in the UI.
-    return [
+    examples = [
         mapped(LOCK, 1, "lock", "门锁组件",
                "把手与锁舌各有一个自由度。切换驱动，观察另一组零件保持原位。源文件没有提供两者的传动关系。",
                [1, -1.55, .86], [[10, "把手", 0, 30, 18], [5, "锁舌", -10, 0, -7]], up=[0, 0, 1]),
@@ -135,6 +185,7 @@ def scenes():
                [-.84, 1.26, -1.32], [[6, "手柄", 0, 360, 68], [3, "中间辊", 0, 360, 110],
                                      [4, "末端辊", 0, 360, 58], [35, "小托辊", 0, 360, 80]])
     ]
+    return examples + loop_scenes(examples)
 
 
 def save_inputs(examples):
@@ -142,8 +193,10 @@ def save_inputs(examples):
     folder.mkdir(exist_ok=True, parents=True)
     for scene in examples:
         value = scene["model"]
-        if scene["stage"] == 3:
+        if scene["stage"] >= 3:
             value = dict(model=value, welds=scene["welds"])
+            if scene["stage"] == 4:
+                value["limits"] = scene["limits"]
         save(folder / (scene["key"] + ".json"), value)
 
 
@@ -162,6 +215,9 @@ def main():
     examples = scenes()
     save_inputs(examples)
     for scene in examples:
+        if "sharedParts" in scene:
+            del scene["parts"]
+            continue
         for part in scene["parts"]:
             # Mesh coordinates are display-only. Solver inputs retain all f64 bits.
             part["positions"] = np.asarray(part["positions"]).round(6).tolist()
@@ -170,19 +226,26 @@ def main():
     summary = json.loads((BENCH / "summary.json").read_bytes())
     incremental = json.loads((BENCH / "incremental.json").read_bytes())
     loops = json.loads((BENCH / "loops.json").read_bytes())
-    if len({s["solverSha256"] for s in (summary, incremental, loops)}) != 1:
+    tracked = json.loads((BENCH / "tracked.json").read_bytes())
+    if len({s["solverSha256"] for s in (summary, incremental, loops, tracked)}) != 1:
         raise ValueError("Re-run all benchmarks with the same release CLI")
     for c, inc in zip(summary["cases"], incremental["cases"], strict=True):
         if c["id"] != inc["id"]:
             raise ValueError("Mismatched benchmark sample sets")
         c["incremental"] = inc["status"]
-    cycle_tests = [{k: c.get(k) for k in ("id", "driver", "status", "driftCm", "driftDeg")}
-                   for c in loops["cases"]]
+    cycle_tests = []
+    for c, t in zip(loops["cases"], tracked["cases"], strict=True):
+        if (c["id"], c["driver"]) != (t["id"], t["driver"]):
+            raise ValueError("Mismatched closed-loop drives")
+        item = {k: c.get(k) for k in ("id", "driver", "status", "driftCm", "driftDeg")}
+        item["protected"] = {k: t.get(k) for k in ("status", "driftCm", "driftRad", "proof", "maxStepDeg")}
+        item["protected"]["reverse"] = t.get("reverse", {}).get("status")
+        cycle_tests.append(item)
     payload = dict(examples=examples, counts=summary["counts"], timings=summary.get("timingMs"),
                    cases=summary["cases"], inc=incremental["counts"], loops=loops["counts"],
-                   cycleTests=cycle_tests)
+                   cycleTests=cycle_tests, tracking=tracked["counts"])
     build_page(args.pkg.resolve(), payload, OUT / "index.html", entry="lab")
-    for n, target in enumerate(["lock", "bar", "engine"], start=1):
+    for n, target in enumerate(["lock", "bar", "engine", "loop-pedal"], start=1):
         (OUT / f"stage-{n}.html").write_text(
             f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=index.html#{target}">'
             f'<a href="index.html#{target}">打开第 {n} 阶段</a>', encoding="utf-8")

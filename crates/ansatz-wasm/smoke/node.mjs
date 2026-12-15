@@ -151,4 +151,20 @@ try {
 } finally {
   compiled.free();
 }
+const tracked = new wasm.MotionSession({model:rig,limits:[{joint_id:2,min:0}]});
+try {
+  const blocked=tracked.drive(2,-0.1).result;
+  assert.equal(blocked.reached,false);
+  assert.equal(blocked.stopped,'joint_limit');
+  assert.equal(blocked.blocking_joint,2);
+  const path=tracked.driveTrace(2,0.4).result;
+  assert.equal(path.result.reached,true);
+  assert.ok(path.frames.length>1);
+  assert.equal(path.frames.length,path.result.steps);
+  assert.deepEqual(path.frames.at(-1).report,tracked.snapshot().result);
+  assert.equal(tracked.drive(42,1).ok,false);
+  assert.deepEqual(tracked.snapshot().result,path.result.report);
+} finally {
+  tracked.free();
+}
 console.log('wasm smoke: ALL PASS');

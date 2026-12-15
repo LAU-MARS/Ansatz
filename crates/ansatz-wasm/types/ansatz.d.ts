@@ -282,3 +282,24 @@ export interface IncrementalReport {
 }
 export type MotionEnvelope = ReportEnvelope<MotionReport>;
 export type IncrementalEnvelope = ReportEnvelope<IncrementalReport>;
+export interface TrackingInput extends AssemblyInput {
+  limits?: { joint_id: number; min?: number | null; max?: number | null }[];
+}
+export interface TrackedReport {
+  report: IncrementalReport;
+  requested: number;
+  applied: number;
+  reached: boolean;
+  stopped: 'joint_limit' | 'singular' | 'branch_change' | 'step_too_large' | 'not_converged' | 'budget' | null;
+  blocking_joint: number | null;
+  steps: number;
+  retries: number;
+  max_rotation: number;
+  phases: JointPhase[];
+}
+export interface TrackedPath {
+  result: TrackedReport;
+  frames: { applied: number; report: IncrementalReport }[];
+}
+export type TrackedEnvelope = ReportEnvelope<TrackedReport>;
+export type TrackedPathEnvelope = ReportEnvelope<TrackedPath>;

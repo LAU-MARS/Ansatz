@@ -25,6 +25,7 @@ use ansatz_core::{
     incremental::{AssemblyInput, CompiledAssembly},
     motion::{advance as advance_core, MotionRequest},
     report::ReportEnvelope,
+    tracking::{MotionSession as CoreSession, TrackingInput},
     SolveError,
 };
 use ansatz_core::{solve as solve_core, Envelope, Model};
@@ -115,6 +116,38 @@ impl AssemblySession {
 
     pub fn drive(&mut self, joint_id: u32, target: f64) -> JsValue {
         result_to_js(self.assembly.drive(joint_id, target))
+    }
+}
+
+/// Continuous drive session. A stopped request still returns an ok envelope
+/// with reached=false and the last accepted pose. Call free() when done.
+#[wasm_bindgen]
+pub struct MotionSession {
+    session: CoreSession,
+}
+
+#[wasm_bindgen]
+impl MotionSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(request: &JsValue) -> Result<MotionSession, JsValue> {
+        let input: TrackingInput = from_value(request.clone())
+            .map_err(|e| envelope_to_js(&Envelope::error("invalid_json", &e.to_string())))?;
+        let session = CoreSession::compile(input)
+            .map_err(|e| envelope_to_js(&Envelope::from_solve_error(&e)))?;
+        Ok(Self { session })
+    }
+
+    pub fn snapshot(&self) -> JsValue {
+        envelope_to_js(&ReportEnvelope::ok(self.session.snapshot()))
+    }
+
+    pub fn drive(&mut self, joint_id: u32, target: f64) -> JsValue {
+        result_to_js(self.session.drive(joint_id, target))
+    }
+
+    #[wasm_bindgen(js_name = driveTrace)]
+    pub fn drive_traced(&mut self, joint_id: u32, target: f64) -> JsValue {
+        result_to_js(self.session.drive_traced(joint_id, target))
     }
 }
 

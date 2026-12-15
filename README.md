@@ -38,13 +38,17 @@ coaxial, distance (**anchored**), angle, and fixed.
 
 ### Interactive 3D assemblies (development build)
 
-The new Rust, CLI and WASM entry points support two workflows.
+Use `MotionSession` (CLI `track`) for continuous drives on a compiled
+assembly. It tracks turns, checks active and passive travel at accepted
+substeps, and guards planar four-bar loops containing the drive. A blocked
+request returns the last accepted pose, a stop reason and `reached=false`.
+
 `advance` accepts a previous pose and explicit unwrapped phases, limits the
 selected drive and checks the assembly branch of a grounded planar four-bar.
 `CompiledAssembly` (WASM `AssemblySession`) merges explicit welds, splits
 independent components at ground and reuses unaffected solutions on drive edits.
-The two workflows are separate. See the [Fusion 360 lab](scripts/fusion360/README.md)
-for eight offline, interactive scenes, batch tests and known limits.
+See the [Fusion 360 lab](scripts/fusion360/README.md) for 13 offline scenes,
+including a comparison of direct and guarded drives on real assemblies.
 
 Numerical core: Levenberg–Marquardt with analytic Jacobians in the local SO(3)
 tangent space and SVD-damped steps. Translation and rotation column triplets

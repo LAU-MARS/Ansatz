@@ -13,13 +13,13 @@
 | 接下来先做什么，依赖和验收门是什么 | [演进 roadmap](roadmap.md) |
 | 如何运行产品与绑定 | [英文 README](../README.md) / [中文 README](../README.zh-CN.md) |
 | 评测器、提案投递箱和谱系目前实际能做什么 | [evolve 实验区](../evolve/README.zh-CN.md) |
-| 如何查看三阶段三维交互、批测结果与失败反例 | [Fusion 360 三维装配实验室](../scripts/fusion360/README.md) |
+| 如何查看四阶段三维交互、批测结果与失败反例 | [Fusion 360 三维装配实验室](../scripts/fusion360/README.md) |
 | 输入输出字段和允许的数据形状 | [模型 Schema](../schema/model.schema.json) / [报告 Schema](../schema/solve-report.schema.json) |
 
 ## 文档基线与状态
 
 发布基线为 `51d18d4`（Ansatz `0.4.0`，evolve `0.2.0`）。
-2026-12-15 补充了开发版装配实验，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)。
+2026-12-15 补充了开发版装配实验，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md) 和 [ADR 0010](adr/0010-tracked-assembly-motion.md)。
 
 | 范围 | 基线状态 |
 |---|---|

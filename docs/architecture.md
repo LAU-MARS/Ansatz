@@ -267,18 +267,28 @@ flowchart LR
     U --> T[局部 LM 和树形传播]
     T -->|收敛才提交| E[展开原始零件位姿]
     S -->|复用未变部分| E
-    E --> R
+    E -->|直接增量| R
+    S --> P[MotionSession 连续相位与主被动行程]
+    P --> H[驱动所在平面四杆的全区间检查]
+    H -->|允许试探| U
+    H -->|穿过死点| L[保留最后合法位姿和停步原因]
+    E -->|连续会话| D{分支、步幅和行程检查}
+    D -->|拒绝并回滚，缩小步长| U
+    D -->|受阻或耗尽预算| L
+    D -->|通过后提交缓存和相位| R
+    L --> R
     R --> V[WASM 三维交互]
     R --> Q[CLI 输出与独立几何检查]
 ```
 
-两个入口分别见 [motion.rs](../crates/ansatz-core/src/motion.rs) 和
-[incremental.rs](../crates/ansatz-core/src/incremental.rs)。状态回灌、缓存边界与失败语义见
-[ADR 0009](adr/0009-assembly-motion-and-sessions.md)。`solve` 仍采用单帧模型和密集矩阵。
+[tracking.rs](../crates/ansatz-core/src/tracking.rs) 在 [incremental.rs](../crates/ansatz-core/src/incremental.rs)
+的分量提交前检查展开位姿，复用 [motion.rs](../crates/ansatz-core/src/motion.rs) 的四杆分支判据。
+状态回灌、缓存边界与失败语义见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)
+和 [ADR 0010](adr/0010-tracked-assembly-motion.md)。`solve` 仍采用单帧模型和密集矩阵。
 
 ## 7. 已知缺口与未来职责
 
-一般冗余分析仍反复计算秩。局部装配编辑仅接受关节目标变更，拓扑变化须重新编译。尚缺通用闭链分支跟踪、被动限位、稀疏后端、全局可行性证明和完整 2D 草图语义。OHOS 链接交付与 Onshape 适配均为未来工作。
+一般冗余分析仍反复计算秩。局部装配编辑仅接受关节目标变更，拓扑变化须重新编译。尚缺通用闭链分支跟踪、被动行程的连续区间证明、稀疏后端、全局可行性证明和完整 2D 草图语义。OHOS 链接交付与 Onshape 适配均为未来工作。
 
 后续职责划分应继续守住“数学在 core、宿主在 shell、独立裁判在 evolve”的边界：
 

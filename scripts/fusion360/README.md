@@ -1,7 +1,7 @@
 # Fusion 360 三维装配实验室
 
 打开本机 `local-data/fusion360/lab/index.html`。也可以直接打开同目录的
-`stage-1.html`、`stage-2.html`、`stage-3.html`。每个场景都使用 Gallery
+`stage-1.html`、`stage-2.html`、`stage-3.html` 或 `stage-4.html`。每个场景都使用 Gallery
 原始 OBJ 网格。拖动底部滑块改变驱动目标，点击播放可自动往返。拖动模型旋转视角，
 右键平移，滚轮缩放。切换驱动或归零会恢复源装配，视角复位只重设相机。
 网页内嵌 WASM 与模型，打开后无需联网。数据集和派生页面仅供非商业研究，
@@ -12,6 +12,7 @@
 | 1 · 装配评测 | 门锁 `53744_eae4849e`、抽屉 `56713_c077e606` | 分别驱动门把手和锁舌，观察剩余自由度。抽屉按 300 mm 行程运动。点击评测按钮查看 100 个装配 |
 | 2 · 连续运动 | 四杆 `60738_365811c2`、铰链门 `53060_44095911`、辊轮 `54660_4b18a395` | 对比单次和连续到 90° 的从动角。输入 110° 检查门停在 90°。半速测试中手柄转 720°，中间辊转 −360° |
 | 3 · 增量求解 | 活塞曲轴 `55627_971fde61`、夹爪 `56366_f2495266`、独立辊轴 `54660_4b18a395` | 橙色代表本次参与更新的实例。切换曲轴支承与活塞销，比较更新范围。夹爪可分别驱动左右两组闭环 |
+| 4 · 闭环复测 | 脚踏翻盖 `56433_67c97ec6`、双臂连杆 `56344_3a89f085`、活塞曲轴、夹爪、四杆 | 对照直接增量和连续保护。切换 14 个驱动，用“5 帧往返”和“反向往返”观察停步或回程误差。播放过程使用 WASM 返回的实际姿态 |
 
 第二阶段的半速模式是人工更改的传动比，齿面几何没有改动。第三阶段的辊轮没有补传动，
 保留原始转动副。活塞样本中未与实例关联的根级网格没有参与绘制或求解。没有为欠约束
@@ -36,14 +37,15 @@ python scripts/fusion360/test_bench.py
 python scripts/fusion360/bench.py --timeout 35
 python scripts/fusion360/bench_incremental.py
 python scripts/fusion360/bench_incremental.py --cycles
+python scripts/fusion360/bench_tracking.py
 python scripts/fusion360/lab.py
 node scripts/fusion360/lab_parity.mjs
-cargo test -p ansatz-core --test motion --test incremental -- --include-ignored
+cargo test --release -p ansatz-core --test motion --test incremental --test tracking -- --include-ignored
 python scripts/fusion360/test_lab.py
 ```
 
-最后一步需要 Chrome，检查 8 个场景的播放、切换、极值驱动、归零、评测筛选和窄屏布局。
-三批评测应使用同一份 CLI，生成器会检查其哈希。脚本会重新生成本地同名评测与页面，
+最后一步需要 Chrome，检查 13 个场景的播放、切换、极值驱动、归零、评测筛选和窄屏布局。
+四批评测应使用同一份 CLI，生成器会检查其哈希。脚本会重新生成本地同名评测与页面，
 原始压缩包不变。所有模型和报告在 Git 忽略的 `local-data/fusion360/`。
 
 ## 指标口径与开发版结果
@@ -64,12 +66,32 @@ python scripts/fusion360/test_lab.py
 |---|---|---|
 | `bench/summary.json` | 初始姿态与自由度 100/100，通过 83/96，12 个漂移，1 个限位标记 | 每个装配选一个可驱动的关节，4 个无合适驱动 |
 | `bench/incremental.json` | 95/96 通过，1 个限位标记，62 个装配发生分量复用 | 相同目标，检查展开后的刚接和未更新刚体 |
-| `bench/loops.json` | 6 个装配共 35 次闭环关节测试，通过 22 次，漂移 5 次，限位标记 5 次，未收敛 2 次，大步警告 1 次 | 对存在替代路径的每个可驱动关节单独建会话 |
+| `bench/loops.json` | 6 个装配 35 次直接增量测试，完成 27 次，限位标记 5 次，未收敛 2 次，大步警告 1 次 | 对存在替代路径的每个可驱动关节单独建会话 |
+| `bench/tracked.json` | 同方向完成 27 次，被动限位拦截 5 次，几何拦截 3 次。8 次反向对照均完成 | 每个接受的子步都复核，受阻另列，反向测试从零位重新编译 |
 
 每次试验从零开始，以半程、全程、半程、零位完成五帧，单向最多 5° 或 1 mm。
 几何检查阈值为 1e−7 cm 或 rad，回程漂移阈值为 1e−5 cm 或 rad，单步任一刚体转动
 超过 30° 会报警。大步警告未必是换支。普通路径计时包含每帧启动 CLI，增量路径计时
 包含一次启动、编译及五帧，不能用这两组耗时直接计算加速比。
+
+### 第四阶段复测
+
+基线 `14601cf` 的 [35 个驱动](loop_cases.json) 通过 22 个。主测试固定使用 0°、2.5°、5°、2.5°、0°。
+下列 14 个驱动涵盖原有的 13 个问题和 1 个在同一批测试中新增发现的路径问题。
+直接打开 `lab/index.html` 后可在地址末尾加上表内片段。
+
+| 入口与驱动 | 可复核结果 |
+|---|---|
+| `#loop-engine/19` 的 Rev19、21 与 `#loop-grip/18` 的 Rev18、21、25 | 5 个回程漂移均已降至容差内。展开刚接后，最大回程位移 6.84×10⁻⁹ cm。临时坐标只参与选解，重新计算原模型的 DOF |
+| `#loop-pedal/1` 的 Rev1、3、4、6、10 | 未加限位时，正向 2.5° 会使盖板 Rev24 低于 0°。连续保护在零位拒绝该步。Rev24 的 0° 至 65° 行程依赖导出姿态为零位的假设 |
+| `#loop-pedal/8` | 输入 2.5° 使盖板转动约 33.93°，输入 5° 时盖板约 61.13°。五帧测试仍记录两次大于 30° 的端点差值。实际接受的子步最大约 9.55° |
+| `#loop-lever/9` 的 Rev9、10 | 正向 2.5° 时两转轴间距需 22.8891 cm，两杆总长仅 22.5166 cm。保留原姿态，可反向运动 |
+| `#loop-bar/2` | 正向 2.5° 与 5° 两端能闭合，约 3.67132° 处还差 0.00006003 cm。直接增量漏检，连续保护在五帧复测中保留 2.5°。若从零位直接请求 5°，则保留零位 |
+
+连续会话通过了全部 35 项预期行为检查。原方向完成的 27 项和直接增量完成的 27 项相差
+脚踏 Rev8 与四杆 Rev2。主测试与反向对照共检查 230 个接受帧。脚本另为 14 个重点驱动各建
+一个新会话，按可行方向连续往返 20 次，复核 1854 个接受帧和每次归零时的误差。
+该批样本用于开发与回归，尚未评估未参与开发的装配留出集。
 
 ## 接口
 
@@ -80,7 +102,16 @@ python scripts/fusion360/test_lab.py
 例如 `ansatz-cli incremental --drive 9=0.1 --drive 9=0` 依次输出两行 JSON，
 可将 `lab/inputs/engine.json` 作为标准输入。WASM 的 `new AssemblySession(input)`
 提供 `snapshot()`、`drive(id, value)` 和 `free()`。构造失败抛出错误信封，其他调用返回信封。
-两个接口独立，增量接口不继承连续角和限位。详见 [ADR 0009](../../docs/adr/0009-assembly-motion-and-sessions.md)。
+以上接口各自的语义见 [ADR 0009](../../docs/adr/0009-assembly-motion-and-sessions.md)。
+
+连续增量入口 `ansatz-cli track` 接收 [TrackingInput](../../schema/tracking-input.schema.json)，
+例如将 `lab/inputs/loop-pedal.json` 作为标准输入，运行
+`ansatz-cli track --trace --drive 8=0 --drive 8=0.04363323129985824 --drive 8=0`。
+角度为弧度，位移沿用模型单位。每个目标输出一行 [TrackedReport](../../schema/tracked-report.schema.json)，
+加 `--trace` 时输出包含每个接受子步的 [TrackedPath](../../schema/tracked-path.schema.json)。
+首次受阻时输出最后合法报告并退出 1，工具错误退出 2。WASM 的 `new MotionSession(input)`
+提供 `drive`、`driveTrace`、`snapshot` 和 `free`。仅当 `reached` 为真才到达原始目标。
+同一会话内其他关节的目标会保留，独立改换驱动时重建会话。详见 [ADR 0010](../../docs/adr/0010-tracked-assembly-motion.md)。
 
 ## 早期双样本演示
 

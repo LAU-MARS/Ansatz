@@ -91,10 +91,21 @@ jobs:
           cargo run -p ansatz-cli --quiet -- export-schema solve-report > /tmp/solve-report.schema.json
           diff -u schema/model.schema.json /tmp/model.schema.json
           diff -u schema/solve-report.schema.json /tmp/solve-report.schema.json
-          for contract in motion-request motion-report assembly-input incremental-report; do
+          for contract in motion-request motion-report assembly-input incremental-report tracking-input tracked-report tracked-path; do
             cargo run -p ansatz-cli --quiet -- export-schema "$contract" > "/tmp/$contract.schema.json"
             diff -u "schema/$contract.schema.json" "/tmp/$contract.schema.json"
           done
+
+  assembly-checks:
+    name: 装配映射与独立几何检查（合成数据）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy
+      - run: python scripts/fusion360/test_bench.py
 
   evolve-eval:
     # 自进化实验区（evolve/，独立 workspace）：黄金语料回归。

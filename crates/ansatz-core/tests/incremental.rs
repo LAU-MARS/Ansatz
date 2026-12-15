@@ -254,13 +254,73 @@ fn fixed_weld_member_and_implicit_distance_anchors() {
     assert_eq!(r.stats.affected_entities, [3]);
 }
 
+#[test]
+fn paired_arms_retrace_with_a_free_elbow_and_allow_a_second_drive() {
+    // Two parallel arms share a base pin and carry the same free elbow.
+    // Pin 11 is dependent on 10. Pin 12 or 13 complements it.
+    let offset = 0.23;
+    let mut elbow = body(4, 2.);
+    elbow["geometry"]["pose"]["rotation"]["vector"][2] = json!(offset);
+    let model = assembly(
+        vec![body(1, 0.), body(2, 1.), body(3, 1.), elbow],
+        vec![
+            ground(1),
+            joint(10, 1, 2, 0., -1.),
+            joint(11, 1, 3, 0., -1.),
+            joint(12, 2, 4, 1., 0.),
+            joint(13, 3, 4, 1., 0.),
+        ],
+        &[],
+    );
+    let mut cache = CompiledAssembly::compile(model.clone()).unwrap();
+    let initial = cache.snapshot();
+    assert_eq!(initial.dof_remaining, 2);
+    assert_eq!(initial.stats.tree_components, 0);
+    // Different outbound and inbound samples. The elbow starts away from zero.
+    for theta in [0.08, 0.19, 0.26, 0.15, 0.04, -0.07, -0.13, -0.09, 0.] {
+        let r = cache.drive(10, theta).unwrap();
+        assert_eq!(r.outcome, SolveOutcome::Converged);
+        assert_eq!(r.dof_remaining, 1);
+        assert!(r.max_residual <= 1e-9);
+        assert!((r.joints[1].value - theta).abs() < 1e-8);
+        assert!((r.joints[2].value - offset).abs() < 1e-8);
+        let [x, y, _] = position(r.entities[3]);
+        assert!((x - 2. * theta.cos()).abs() < 1e-8);
+        assert!((y - 2. * theta.sin()).abs() < 1e-8);
+    }
+    let second = cache.drive(12, -0.15).unwrap();
+    assert_eq!(second.outcome, SolveOutcome::Converged);
+    assert_eq!(second.dof_remaining, 0);
+    let moved = cache.drive(10, 0.17).unwrap();
+    assert_eq!(moved.outcome, SolveOutcome::Converged);
+    assert_eq!(moved.dof_remaining, 0);
+    assert!((moved.joints[0].value - 0.17).abs() < 1e-9);
+    assert!((moved.joints[2].value + 0.15).abs() < 1e-9);
+
+    let mut predriven = model;
+    if let Kind::Revolute { drive, .. } = &mut predriven.model.constraints[1].kind {
+        *drive = Some(0.);
+    }
+    let mut cache = CompiledAssembly::compile(predriven).unwrap();
+    let next = cache.drive(10, 0.09).unwrap();
+    assert_eq!(next.outcome, SolveOutcome::Converged);
+    assert_eq!(next.dof_remaining, 1);
+    assert!((next.joints[2].value - offset).abs() < 1e-8);
+}
+
 /// Optional integration check. Generate the local benchmark mappings first.
 #[test]
 #[ignore = "requires local Fusion 360 Gallery benchmark inputs"]
 fn gallery_incremental() {
+    use ansatz_core::so3::{retract, v3};
+    let rotation = |e: ansatz_core::Entity| match e.geometry {
+        Geometry::Rigid3 { pose } => pose.rotation.vector,
+        _ => unreachable!(),
+    };
+    let angle = |a, b| v3::norm(retract(rotation(a).map(|v| -v), rotation(b)));
     for (id, drives) in [
         ("55627_971fde61", &[19, 21, 109, 123, 9][..]),
-        ("56366_f2495266", &[23, 18][..]),
+        ("56366_f2495266", &[23, 18, 21, 25][..]),
         ("60738_365811c2", &[1][..]),
     ] {
         let path = format!(
@@ -282,6 +342,26 @@ fn gallery_incremental() {
         assert_eq!(state.outcome, SolveOutcome::Converged);
         for &joint in drives {
             let mut compiled = CompiledAssembly::compile(input.clone()).unwrap();
+            let mut previous = state.clone();
+            for degrees in [0_f64, 2.5, 5., 2.5, 0.] {
+                let frame = compiled.drive(joint, degrees.to_radians()).unwrap();
+                assert_eq!(frame.outcome, SolveOutcome::Converged);
+                assert_eq!(frame.dof_remaining + 1, state.dof_remaining);
+                for (&a, &b) in previous.entities.iter().zip(&frame.entities) {
+                    assert!(angle(a, b) <= 30_f64.to_radians(), "{id}/{joint} jumped");
+                }
+                previous = frame;
+            }
+            for (&a, &b) in state.entities.iter().zip(&previous.entities) {
+                let dp = v3::norm(v3::sub(position(a), position(b)));
+                let dr = angle(a, b);
+                assert!(
+                    dp < 1e-5 && dr < 1e-5,
+                    "{id}/{joint}, body {} drift {dp:e} cm, {dr:e} rad",
+                    a.id
+                );
+            }
+            let mut compiled = CompiledAssembly::compile(input.clone()).unwrap();
             for target in [0.2, -0.2, 0.] {
                 let t = std::time::Instant::now();
                 let report = compiled.drive(joint, target).unwrap();
@@ -297,6 +377,7 @@ fn gallery_incremental() {
                     report.stats.iterations
                 );
                 assert_eq!(report.outcome, SolveOutcome::Converged);
+                assert_eq!(report.dof_remaining + 1, state.dof_remaining);
                 assert_eq!(report.stats.solved_components, 1);
                 assert!(report.stats.reused_components + 1 == report.stats.components);
                 if id == "55627_971fde61" {

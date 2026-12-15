@@ -38,6 +38,7 @@ pub mod motion;
 pub mod report;
 pub mod so3;
 pub mod solver;
+pub mod tracking;
 
 pub use model::{
     Constraint, ConstraintKind, Entity, EntityId, Geometry, Model, Point2, Pose3, Rotation3,

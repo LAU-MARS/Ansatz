@@ -190,17 +190,9 @@ def make_model(centers, reps, fixed, joints):
     return dict(entities=entities, constraints=constraints)
 
 
-def convert(sample, source):
-    recs = records(source)
+def occurrence_frames(source, ids):
+    """World frames for the joint adapter and OBJ renderer, including nested parts."""
     os = source["occurrences"]
-    names = list(os)
-    warnings, issues = [], []
-    if any(not j.get("occurrence_two") for j in recs):
-        names.append("root")
-        warnings.append("missing occurrence_two treated as grounded root")
-    if len(source["tree"]["root"]) != len(os):
-        warnings.append("composed nested transforms, no implicit parent weld")
-    ids = {key: i for i, key in enumerate(names, 1)}
     centers, rotations = {}, {"root": np.eye(3)}
 
     def visit(tree, rotation, origin):
@@ -213,6 +205,21 @@ def convert(sample, source):
     visit(source["tree"]["root"], np.eye(3), np.zeros(3))
     if "root" in ids:
         centers[ids["root"]] = np.zeros(3)
+    return centers, rotations
+
+
+def convert(sample, source):
+    recs = records(source)
+    os = source["occurrences"]
+    names = list(os)
+    warnings, issues = [], []
+    if any(not j.get("occurrence_two") for j in recs):
+        names.append("root")
+        warnings.append("missing occurrence_two treated as grounded root")
+    if len(source["tree"]["root"]) != len(os):
+        warnings.append("composed nested transforms, no implicit parent weld")
+    ids = {key: i for i, key in enumerate(names, 1)}
+    centers, rotations = occurrence_frames(source, ids)
 
     def endpoints(j):
         return [ids[j.get("occurrence_two", "root")], ids[j["occurrence_one"]]]

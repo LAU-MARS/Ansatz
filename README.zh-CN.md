@@ -42,10 +42,14 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
 
 ### 三维装配交互实验（开发版）
 
-Rust、CLI 和 WASM 新增两个独立入口。`advance` 接收位姿和连续相位，执行主动关节
+连续驱动装配可使用 Rust 或 WASM 的 `MotionSession`（CLI `track`）。会话保留增量
+缓存与连续相位，检查每个接受子步的主被动行程，并保护包含驱动的平面四杆子环。
+受阻时返回最后合法位姿、停止原因及 `reached=false`。
+
+`advance` 接收位姿和连续相位，执行主动关节
 限位、跨圈传动和固定机架平面四杆的分支检查。`CompiledAssembly`（WASM 中的
 `AssemblySession`）合并显式刚接，按固定件分解机构，仅更新受驱动影响的部分。
-[Fusion 360 三维实验室](scripts/fusion360/README.md) 包含八个离线交互场景和复现步骤。
+[Fusion 360 三维实验室](scripts/fusion360/README.md) 包含 13 个离线交互场景，可对照直接增量和连续保护。
 
 数值内核：Levenberg–Marquardt 在 SO(3) 局部切空间使用解析雅可比与 SVD 阻尼步。
 平移和旋转分别以三列为一组均衡，再用于步长、秩和条件数计算。线性代数使用

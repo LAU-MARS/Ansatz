@@ -10,6 +10,7 @@ from bench import stroke
 from bench_check import Checker, distance, poses, rotation
 from bench_incremental import check_members, cycle_drivers
 from fusion_adapter import convert, groups, rebase_limits
+from loop_reach import planar_reach_violation, planar_sweep_violation
 
 
 def v(x, y, z):
@@ -120,6 +121,29 @@ class Adapter(unittest.TestCase):
         ambiguous = rebase_limits(0., math.tau, evidence)
         self.assertEqual(ambiguous["limitSource"]["method"], "assumed_zero")
 
+    def test_as_built_lid_signed_passive_limit(self):
+        source = example()
+        joint = source["joints"].pop("j")
+        joint["joint_geometry"] = dict(origin=v(3, 0, 0), primary_axis_vector=v(-1, 0, 0),
+                                       secondary_axis_vector=v(0, 0, 1), tertiary_axis_vector=v(0, 1, 0))
+        for key in ("geometry_or_origin_one", "geometry_or_origin_two", "offset"):
+            del joint[key]
+        joint["joint_motion"]["rotation_limits"] = dict(
+            minimum_value=0., maximum_value=math.radians(65), rest_value=0.,
+            is_minimum_value_enabled=True, is_maximum_value_enabled=True, is_rest_value_enabled=True)
+        source["as_built_joints"]["j"] = joint
+        scene = convert("fixture", source)
+        self.assertEqual(scene["joints"][0]["limitSource"]["method"], "assumed_zero")
+        checker = Checker(scene)
+        for degrees, expected in [(-5, [1]), (0, []), (5, []), (65, []), (66, [1])]:
+            # The lid's front edge lies along +Z. Raising it about -X is
+            # positive travel. Verify without passing an active drive.
+            current = deepcopy(checker.start)
+            current[2] = (current[2][0], rotation([-math.radians(degrees), 0, 0]))
+            position, angle, hits = checker.verify(current)
+            self.assertLess(max(position, angle), 1e-12)
+            self.assertEqual(hits, expected)
+
     def test_nested_transform_and_missing_body(self):
         source = example()
         source["tree"]["root"] = {"stand": {}, "shaft": {"arm": {}}}
@@ -155,6 +179,86 @@ class Adapter(unittest.TestCase):
         self.assertEqual(list(cycle_drivers(scene)), [])
         scene["joints"].append(edge(2, 4))
         self.assertEqual(list(cycle_drivers(scene)), scene["joints"][2:])
+
+
+class PlanarReach(unittest.TestCase):
+    def setUp(self):
+        # AB and BC are unit links. D is halfway along AC at the snapshot.
+        # Pivots at arbitrary axial depths must project into the same plane.
+        def hinge(i, a, b, point):
+            return dict(id=i, a=a, b=b, origin=point, axis=[0, 0, 1], type="revolute")
+
+        self.a = hinge(1, 1, 2, [-1, 0, 13])
+        self.b = hinge(2, 2, 3, [0, 0, -2])
+        self.c = hinge(3, 4, 3, [0, 1, 1])
+        self.d = hinge(4, 5, 4, [-.5, .5, 4])
+        self.d["axis"] = [0, 0, -1]
+        self.scene = dict(occurrences={"weld": dict(id=5, group=1)},
+                          joints=[self.a, self.b, self.c, self.d, hinge(5, 2, 6, [7, 0, 1])])
+
+    def test_outer_reach_and_signed_input(self):
+        self.assertIsNone(planar_reach_violation(self.scene, 2, 0))
+        self.assertIsNone(planar_reach_violation(self.scene, 2, math.pi / 4))
+        report = planar_reach_violation(self.scene, 2, -math.pi / 2)
+        self.assertEqual(report["jointIds"], [1, 2, 3, 4])
+        self.assertAlmostEqual(report["required"], 2.)
+        self.assertAlmostEqual(report["maximum"], math.sqrt(2))
+        self.assertAlmostEqual(report["gap"], 2 - math.sqrt(2))
+        self.b["a"], self.b["b"] = 3, 2
+        self.assertIsNone(planar_reach_violation(self.scene, 2, -math.pi / 2))
+        reverse = planar_reach_violation(self.scene, 2, math.pi / 2)
+        self.assertAlmostEqual(reverse["gap"], report["gap"])
+
+    def test_inner_reach_in_rotated_plane(self):
+        self.d["origin"] = [-2, 1, 4]
+        r = rotation([.2, .6, -.1])
+        for j in self.scene["joints"]:
+            j["origin"] = r @ j["origin"] + [10, 23, -2]
+            j["axis"] = r @ j["axis"]
+        report = planar_reach_violation(self.scene, 2, math.pi / 2)
+        self.assertAlmostEqual(report["required"], 0.)
+        self.assertAlmostEqual(report["minimum"], 2 - math.sqrt(2))
+        self.assertAlmostEqual(report["gap"], report["minimum"])
+
+    def test_only_closed_parallel_revolute_loops(self):
+        self.c["axis"] = [0, 1, 0]
+        self.assertIsNone(planar_reach_violation(self.scene, 2, -math.pi / 2))
+        self.c["axis"] = [0, 0, 1]
+        self.c["type"] = "prismatic"
+        self.assertIsNone(planar_reach_violation(self.scene, 2, -math.pi / 2))
+        self.c["type"] = "revolute"
+        self.scene["occurrences"].clear()
+        self.assertIsNone(planar_reach_violation(self.scene, 2, -math.pi / 2))
+
+    def test_duplicate_link_does_not_mask_four_bar(self):
+        # Two parallel copies of BC create a collapsed cycle beside ABCD.
+        self.scene["joints"][:0] = [dict(self.b, id=6, b=7, origin=[0, 0, 8]),
+                                    dict(self.c, id=7, b=7, origin=[0, 1, 8])]
+        report = planar_reach_violation(self.scene, 2, -math.pi / 2)
+        self.assertEqual(report["jointIds"], [1, 2, 3, 4])
+        self.assertIsNone(planar_reach_violation(self.scene, 2, math.pi / 4))
+
+    def test_narrow_gap_between_reachable_endpoints(self):
+        # AC peaks at 2 cm. A 0.00006 cm shortfall is invisible at each
+        # endpoint and at the midpoint of this asymmetric input interval.
+        gap = 6e-5
+        s = math.sqrt(2 * (1 - gap / 2) ** 2 - 1)
+        self.d["origin"] = [(s - 1) / 2, (1 - s) / 2, 4]
+        begin, end = map(math.radians, [268, 276])
+        for angle in (begin, end, (begin + end) / 2):
+            self.assertIsNone(planar_reach_violation(self.scene, 2, angle))
+        for lo, hi in ((begin, end), (end, begin), (begin, end + 500 * math.tau)):
+            report = planar_sweep_violation(self.scene, 2, lo, hi)
+            self.assertAlmostEqual(report["target"], math.radians(270))
+            self.assertAlmostEqual(report["gap"], gap)
+        self.assertIsNone(planar_sweep_violation(self.scene, 2, end, end + .1))
+
+    def test_inner_gap_on_reverse_sweep(self):
+        self.d["origin"] = [-2, 1, 4]
+        report = planar_sweep_violation(self.scene, 2, math.pi, 0.)
+        self.assertAlmostEqual(report["target"], math.pi / 2)
+        self.assertAlmostEqual(report["required"], 0.)
+        self.assertAlmostEqual(report["gap"], report["minimum"])
 
 
 if __name__ == "__main__":

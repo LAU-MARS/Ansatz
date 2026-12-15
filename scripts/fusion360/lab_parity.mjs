@@ -1,11 +1,11 @@
 // Compare complete WASM and CLI results with exactly the same inputs. Use
 // JSON serialization to canonicalize the sign of zero before both calls.
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { initSync, advance, solve, AssemblySession } from '../../crates/ansatz-wasm/pkg-web/ansatz_wasm.js';
+import { initSync, advance, solve, AssemblySession, MotionSession } from '../../crates/ansatz-wasm/pkg-web/ansatz_wasm.js';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
 const cli = join(root,'target/release',process.platform === 'win32' ? 'ansatz-cli.exe' : 'ansatz-cli');
@@ -57,6 +57,36 @@ for (const [key,ids] of [['engine',[9,11,19,21,109,123]],['grip',[23,18]],['roll
       const reports=native(['incremental',...args],req);
       assert.equal(reports.length,targets.length);
       for (const [i,t] of targets.entries()) compare(session.drive(id,t),reports[i]);
+    } finally {
+      session.free();
+    }
+  }
+}
+const samples = {
+  '55627_971fde61':'loop-engine', '56344_3a89f085':'loop-lever',
+  '56366_f2495266':'loop-grip', '56433_67c97ec6':'loop-pedal', '60738_365811c2':'loop-bar'
+};
+const probes=JSON.parse(readFileSync(new URL('loop_cases.json',import.meta.url),'utf8'));
+for (const c of probes.filter(c=>c.status!=='passed'||c.sweep)) {
+  const req=input(samples[c.id]), id=c.driver;
+  const blocked=c.sweep||['limit_exceeded','drive_not_converged'].includes(c.status);
+  for (const sign of blocked ? [1,-1] : [1]) {
+    const targets=[0,2.5,5,2.5,0].map(t=>t===0?0:t*deg*sign);
+    const args=targets.flatMap(v=>['--drive',id+'='+v]);
+    const run=spawnSync(cli,['track','--trace',...args],{
+      input:JSON.stringify(req),encoding:'utf8',timeout:30000,maxBuffer:16<<20
+    });
+    const stop=blocked&&sign===1;
+    assert.equal(run.status,stop?1:0,run.error?.message||run.stderr);
+    const reports=run.stdout.trim().split(/\r?\n/).map(l=>JSON.parse(l));
+    assert.equal(reports.length,stop?(c.sweep?3:2):targets.length);
+    const session=new MotionSession(req);
+    try {
+      for (const [i,path] of reports.entries()) {
+        const r=compare(session.driveTrace(id,targets[i]),path).result;
+        assert.equal(r.reached,!(stop&&i===reports.length-1));
+        assert.deepStrictEqual(json(session.snapshot().result),json(r.report));
+      }
     } finally {
       session.free();
     }
