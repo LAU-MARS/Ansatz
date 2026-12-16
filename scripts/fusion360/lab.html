@@ -58,10 +58,15 @@ footer{margin-top:auto;color:#617689;font-size:11px;line-height:1.7}a{color:var(
 dialog{color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(900px,95vw);padding:22px;max-height:88vh}dialog::backdrop{background:#10283b77}dialog select{width:auto}table{border-collapse:collapse;font-size:13px;width:100%;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{background:#f4f8fa;position:sticky;top:0}.scroll{overflow:auto;max-height:52vh;margin-top:12px}
 @media(max-width:1080px){.version,.brand small{display:none}nav button{padding:0 12px}.rail{gap:12px;padding:12px}.tools button{padding:6px 8px}}
 @media(max-width:780px){header{height:auto;padding:12px 0 0;flex-direction:column;gap:6px}.brand{font-size:18px}.brand small{display:block}.brand svg{width:25px}nav{width:100%;justify-content:center}nav button{height:43px;padding:0 5px;flex:1;font-size:13px}nav i{margin-right:4px}main{height:auto;display:block}.lab{height:66dvh;min-height:455px}.pick{padding-top:12px;gap:5px}.pick button{font-size:13px;padding:6px 9px}.rail{gap:8px;margin:0 10px 12px;padding:10px}#play{width:37px;height:37px}output{min-width:64px;font-size:18px}#ticks{font-size:10px}.help{font-size:11px}aside{padding-top:16px;gap:12px}.tools{flex-direction:row;bottom:34px;top:auto}.tools button{font-size:11px}#state{top:6px;max-width:94%}#viewport{min-height:0}h1{font-size:22px}}
+nav a{display:flex;align-items:center;color:#c6d6e0;text-decoration:none;font-size:15px;height:100%;padding:0 19px;border-bottom:3px solid transparent}
+nav a:hover{color:white;background:#1b384d;border-bottom-color:#5edbc5}
+@media(max-width:1150px){nav button,nav a{padding:0 10px}.brand small{display:none}}
+@media(max-width:780px){nav a{height:43px;font-size:13px;padding:0 5px;justify-content:center;flex:1}.brand small{display:block}}
+@media(max-width:480px){nav i{display:none}nav a,nav button{padding:0 2px;white-space:nowrap}}
 </style>
 <header>
  <div class="brand"><svg viewBox="0 0 34 34" fill="none" stroke="#75e4d0" stroke-width="2.8"><path d="M4 26 16 5l13 21H4Zm6-10 13 1-7 10"/><g fill="#10283b"><circle cx="16" cy="6" r="3"/><circle cx="5" cy="26" r="3"/><circle cx="29" cy="26" r="3"/></g></svg>Ansatz<small>三维装配实验室</small></div>
- <nav aria-label="研发阶段"><button data-stage="1"><i>01</i>装配评测</button><button data-stage="2"><i>02</i>连续运动</button><button data-stage="3"><i>03</i>增量求解</button><button data-stage="4"><i>04</i>闭环复测</button></nav>
+ <nav aria-label="研发阶段"><button data-stage="1"><i>01</i>装配评测</button><button data-stage="2"><i>02</i>连续运动</button><button data-stage="3"><i>03</i>增量求解</button><button data-stage="4"><i>04</i>闭环复测</button><a href="stage-5.html"><i>05</i>空间闭环</a></nav>
  <div class="version"><i class="dot"></i><span id="version">WASM</span></div>
 </header>
 <main>

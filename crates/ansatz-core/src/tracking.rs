@@ -2,17 +2,19 @@
 //! both the component cache and the unwrapped joint coordinates untouched.
 //! Limits are sampled at accepted poses, not a swept-volume guarantee.
 
+pub use crate::spatial::{BranchKind, BranchState};
 use crate::{
     assembly::lift_near,
     incremental::{AssemblyInput, CompiledAssembly, IncrementalReport},
-    motion::{FourBar, Hinge, JointPhase},
+    motion::JointPhase,
     so3::{mat3_mul_mat, mat3_transpose, rotation, v3},
-    ConstraintKind, Entity, Geometry, Model, SolveError, SolveOutcome,
+    spatial::{Linkages, Rings},
+    Entity, Geometry, Model, SolveError, SolveOutcome,
 };
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::f64::consts::PI;
 
-const MAX_ROTATION: f64 = PI / 18.; // per accepted step, bodies and revolute joints
+pub(crate) const MAX_ROTATION: f64 = PI / 18.; // per accepted step, bodies and revolute joints
 const MAX_STEPS: u32 = 1024;
 const MAX_TRIALS: u32 = 2048;
 const MAX_BACKTRACKS: u32 = 12;
@@ -92,6 +94,8 @@ pub struct TrackedReport {
     /// Largest rigid body rotation between consecutive accepted poses, radians.
     pub max_rotation: f64,
     pub phases: Vec<JointPhase>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub branches: Vec<BranchState>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -102,6 +106,8 @@ pub struct TrackedReport {
     serde(deny_unknown_fields)
 )]
 pub struct TrackingFrame {
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub branches: Vec<BranchState>,
     pub applied: f64,
     pub report: IncrementalReport,
 }
@@ -121,100 +127,6 @@ pub struct TrackedPath {
 fn invalid(reason: &str) -> SolveError {
     SolveError::InvalidModel {
         reason: reason.into(),
-    }
-}
-
-// The first link can be moving in world space. In its instantaneous frame
-// the drive always turns the second link by +delta about the a-side axis.
-// Keep raw hinge frames but traverse the quotient graph of welded groups.
-#[derive(Default)]
-struct Linkages {
-    drives: BTreeMap<u32, (usize, usize, Hinge)>,
-    neighbors: BTreeMap<usize, BTreeMap<usize, Vec<Hinge>>>,
-}
-
-impl Linkages {
-    fn new(model: &Model, assembly: &CompiledAssembly) -> Self {
-        let index: BTreeMap<_, _> = model
-            .entities
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (e.id, i))
-            .collect();
-        let mut graph = Self::default();
-        for c in &model.constraints {
-            if let ConstraintKind::Revolute {
-                a,
-                b,
-                a_axis,
-                b_axis,
-                ..
-            } = c.kind
-            {
-                let (u, v) = (assembly.group_of(a), assembly.group_of(b));
-                if u == v {
-                    continue;
-                }
-                let first = Hinge {
-                    body: index[&a],
-                    axis: a_axis,
-                };
-                let second = Hinge {
-                    body: index[&b],
-                    axis: b_axis,
-                };
-                graph.drives.insert(c.id, (u, v, first));
-                for (from, to, hinge) in [(u, v, first), (v, u, second)] {
-                    graph
-                        .neighbors
-                        .entry(from)
-                        .or_default()
-                        .entry(to)
-                        .or_default()
-                        .push(hinge);
-                }
-            }
-        }
-        graph
-    }
-
-    /// Enumerate only four-edge cycles containing this input. Fail closed
-    /// on a pathological multigraph instead of silently omitting guards.
-    fn rings(&self, id: u32, entities: &[Entity], tolerance: f64) -> Option<Vec<FourBar>> {
-        let mut rings = Vec::new();
-        let Some(&(a, b, driver)) = self.drives.get(&id) else {
-            return Some(rings);
-        };
-        let mut remaining = 16384_usize;
-        for (&c, e) in &self.neighbors[&b] {
-            if c == a {
-                continue;
-            }
-            for (&d, base) in &self.neighbors[&a] {
-                remaining = remaining.checked_sub(1)?;
-                if d == b || d == c {
-                    continue;
-                }
-                let Some(f) = self.neighbors[&c].get(&d) else {
-                    continue;
-                };
-                for &input in e {
-                    for &follower in f {
-                        for &pivot in base {
-                            remaining = remaining.checked_sub(1)?;
-                            if let Some(loop_) =
-                                FourBar::planar([driver, input, follower, pivot], entities, 1.)
-                            {
-                                if loop_.has_four_links(entities, tolerance) {
-                                    rings.push(loop_);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Some(rings)
     }
 }
 
@@ -269,6 +181,11 @@ fn rotation_step(before: &[Entity], after: &[Entity]) -> f64 {
 pub struct MotionSession {
     assembly: CompiledAssembly,
     graph: Linkages,
+    // Identify circuits in the converged, immutable seed. Near tolerance a
+    // fresh line-intersection test on a moving pose can lose a whole guard.
+    reference: Vec<Entity>,
+    selected: Option<Vec<Entity>>,
+    started: bool,
     limits: BTreeMap<u32, JointLimit>,
     angles: Coordinates,
     tolerance: f64,
@@ -310,6 +227,9 @@ impl MotionSession {
         Ok(Self {
             assembly,
             graph,
+            reference: report.entities,
+            selected: None,
+            started: false,
             limits,
             angles,
             tolerance,
@@ -320,15 +240,108 @@ impl MotionSession {
         self.assembly.snapshot()
     }
 
+    /// Assemble a chosen combination at the measured initial input. Signs
+    /// follow lexicographic circuit joint IDs. This discrete initialization
+    /// is never a motion step. Invalid combinations leave the session intact.
+    pub fn select_branches(&mut self, id: u32, sides: &[i8]) -> Result<TrackedReport, SolveError> {
+        if self.started {
+            return Err(invalid(
+                "Select assembly branches in a fresh session before driving.",
+            ));
+        }
+        let current = self.snapshot();
+        let start = *self
+            .angles
+            .get(&id)
+            .ok_or_else(|| invalid("Branch selection requires a revolute drive."))?;
+        let tol = self.tolerance;
+        let rings = self
+            .graph
+            .rings(id, &self.reference, tol)
+            .ok_or_else(|| invalid("Circuit search budget exhausted."))?;
+        let initial = rings.states(&current.entities, tol);
+        if sides.is_empty()
+            || sides.len() != initial.len()
+            || sides.iter().any(|&v| !matches!(v, -1 | 1))
+        {
+            return Err(invalid(
+                "Expected one sign (-1 or 1) per detected spatial circuit.",
+            ));
+        }
+        if initial.iter().any(|state| state.side == 0) {
+            return Err(invalid("A singular initial pose has no distinct branch."));
+        }
+        let seed = rings
+            .predict(
+                &self.graph,
+                &current.entities,
+                &self.reference,
+                0.,
+                Some(sides),
+                tol,
+            )
+            .ok_or_else(|| {
+                invalid(
+                    "Branch initialization requires a fixed base and independent spatial outputs.",
+                )
+            })?;
+        let mut accepted = None;
+        let report = self
+            .assembly
+            .drive_checked(id, start, None, Some(&seed), |report| {
+                let next = phases(report, &Coordinates::new());
+                let branches = rings.states(&report.entities, tol);
+                if branches.iter().map(|b| b.side).ne(sides.iter().copied())
+                    || self.limits.iter().any(|(&joint, limit)| {
+                        match coordinate(report, &next, joint) {
+                            Some(value) => (value - limit.clamp(value)).abs() > tol,
+                            None => true,
+                        }
+                    })
+                {
+                    return false;
+                }
+                accepted = Some((next, branches));
+                true
+            })?;
+        let (next, branches) = accepted.ok_or_else(|| {
+            invalid("Selected assembly could not be verified against constraints and limits.")
+        })?;
+        self.angles = next;
+        self.started = true;
+        self.selected = Some(report.entities.clone());
+        Ok(TrackedReport {
+            report,
+            requested: start,
+            applied: start,
+            reached: true,
+            stopped: None,
+            blocking_joint: None,
+            steps: 0,
+            retries: 0,
+            max_rotation: 0.,
+            branches,
+            phases: self
+                .angles
+                .iter()
+                .map(|(&constraint_id, &value)| JointPhase {
+                    constraint_id,
+                    value,
+                })
+                .collect(),
+        })
+    }
+
     pub fn drive(&mut self, id: u32, target: f64) -> Result<TrackedReport, SolveError> {
-        self.advance(id, target, |_, _| {})
+        self.advance(id, target, |_, _, _| {})
     }
 
     /// Opt-in trace includes every accepted pose; rejected trials never escape.
     pub fn drive_traced(&mut self, id: u32, target: f64) -> Result<TrackedPath, SolveError> {
         let mut frames = Vec::new();
-        let result = self.advance(id, target, |applied, report| {
+        let result = self.advance(id, target, |applied, report, branches| {
             frames.push(TrackingFrame {
+                branches: branches.to_vec(),
                 applied,
                 report: report.clone(),
             })
@@ -339,7 +352,7 @@ impl MotionSession {
         &mut self,
         id: u32,
         target: f64,
-        mut accept: impl FnMut(f64, &IncrementalReport),
+        mut accept: impl FnMut(f64, &IncrementalReport, &[BranchState]),
     ) -> Result<TrackedReport, SolveError> {
         if !target.is_finite() {
             return Err(invalid("Expected a finite target."));
@@ -366,26 +379,22 @@ impl MotionSession {
             retries: 0,
             max_rotation: 0.,
             phases: Vec::new(),
+            branches: Vec::new(),
         };
-        let rings = self
-            .graph
-            .rings(id, &result.report.entities, self.tolerance);
-        let stop = if !distance.is_finite() || count > MAX_STEPS as f64 || rings.is_none() {
-            Some(TrackingStop::Budget)
-        } else {
-            let rings = rings.unwrap_or_default();
-            let initial = &result.report.entities;
-            if distance.abs() > self.tolerance
-                && rings.iter().any(|ring| {
-                    ring.side(initial, self.tolerance) == 0
-                        || ring.crosses_toggle(initial, distance, self.tolerance)
-                })
+        let rings = self.graph.rings(id, &self.reference, self.tolerance);
+        let stop = if let Some(rings) = rings {
+            result.branches = rings.states(&result.report.entities, self.tolerance);
+            if !distance.is_finite() || count > MAX_STEPS as f64 {
+                Some(TrackingStop::Budget)
+            } else if let Err(reason) =
+                rings.sweep(&result.report.entities, distance, self.tolerance)
             {
-                // Refuse an analytically known toggle crossing before moving.
-                Some(TrackingStop::Singular)
+                Some(reason)
             } else {
                 self.follow(&mut result, id, goal, count as u32, &rings, &mut accept)?
             }
+        } else {
+            Some(TrackingStop::Budget)
         };
         result.stopped = stop.or_else(|| {
             if goal != target {
@@ -413,8 +422,8 @@ impl MotionSession {
         id: u32,
         goal: f64,
         count: u32,
-        rings: &[FourBar],
-        accept: &mut impl FnMut(f64, &IncrementalReport),
+        rings: &Rings,
+        accept: &mut impl FnMut(f64, &IncrementalReport, &[BranchState]),
     ) -> Result<Option<TrackingStop>, SolveError> {
         let start = out.applied;
         for n in 1..=count {
@@ -430,20 +439,32 @@ impl MotionSession {
                 if out.steps + out.retries >= MAX_TRIALS || out.steps >= MAX_STEPS {
                     return Ok(Some(TrackingStop::Budget));
                 }
+                let prediction = rings.predict(
+                    &self.graph,
+                    &out.report.entities,
+                    self.selected.as_deref().unwrap_or(&self.reference),
+                    trial - out.applied,
+                    None,
+                    self.tolerance,
+                );
                 let mut verdict = Err((TrackingStop::NotConverged, None));
-                let report =
-                    self.assembly
-                        .drive_checked(id, trial, Some(&self.angles), |report| {
-                            verdict = Self::check(
-                                &out.report,
-                                report,
-                                rings,
-                                &self.angles,
-                                &self.limits,
-                                self.tolerance,
-                            );
-                            verdict.is_ok()
-                        })?;
+                let report = self.assembly.drive_checked(
+                    id,
+                    trial,
+                    Some(&self.angles),
+                    prediction.as_ref(),
+                    |report| {
+                        verdict = Self::check(
+                            &out.report,
+                            report,
+                            rings,
+                            &self.angles,
+                            &self.limits,
+                            self.tolerance,
+                        );
+                        verdict.is_ok()
+                    },
+                )?;
                 match verdict {
                     Ok((next, rotation)) => {
                         self.angles = next;
@@ -451,7 +472,9 @@ impl MotionSession {
                         out.steps += 1;
                         out.report = report;
                         out.applied = trial;
-                        accept(trial, &out.report);
+                        self.started = true;
+                        out.branches = rings.states(&out.report.entities, self.tolerance);
+                        accept(trial, &out.report, &out.branches);
                         if trial == nominal {
                             break;
                         }
@@ -512,7 +535,7 @@ impl MotionSession {
     fn check(
         from: &IncrementalReport,
         to: &IncrementalReport,
-        rings: &[FourBar],
+        rings: &Rings,
         angles: &Coordinates,
         limits: &BTreeMap<u32, JointLimit>,
         tolerance: f64,
@@ -520,19 +543,9 @@ impl MotionSession {
         if to.outcome != SolveOutcome::Converged {
             return Err((TrackingStop::NotConverged, None));
         }
-        for ring in rings {
-            let side = ring.side(&to.entities, tolerance);
-            if side != ring.side(&from.entities, tolerance) {
-                return Err((
-                    if side == 0 {
-                        TrackingStop::Singular
-                    } else {
-                        TrackingStop::BranchChange
-                    },
-                    None,
-                ));
-            }
-        }
+        rings
+            .check(&from.entities, &to.entities, tolerance)
+            .map_err(|reason| (reason, None))?;
         let next = phases(to, angles);
         let rotation = rotation_step(&from.entities, &to.entities);
         if rotation > MAX_ROTATION

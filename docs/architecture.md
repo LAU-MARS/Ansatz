@@ -261,19 +261,24 @@ flowchart LR
     C -->|拒绝时二分| C
     C --> R[有效位姿和诊断]
     MAP --> W[原始刚体和刚接边]
+    K[参数化空间装配] --> W
     W --> G[刚接合并与固定件分隔]
     G --> S[编译独立分量]
     S --> U[目标改变的分量]
     U --> T[局部 LM 和树形传播]
-    T -->|收敛才提交| E[展开原始零件位姿]
+    T -->|收敛候选| E[展开原始零件位姿]
     S -->|复用未变部分| E
     E -->|直接增量| R
     S --> P[MotionSession 连续相位与主被动行程]
-    P --> H[驱动所在平面四杆的全区间检查]
-    H -->|允许试探| U
+    P --> H[平面四杆、球面四杆、RSSR 的输入区间检查]
+    P -->|首次选解| I[按四元关节 ID 组选择分支]
+    I --> N[固定机架与独立输出的解析初值]
+    H -->|可预测| N
+    N --> U
+    H -->|普通数值延续| U
     H -->|穿过死点| L[保留最后合法位姿和停步原因]
     E -->|连续会话| D{分支、步幅和行程检查}
-    D -->|拒绝并回滚，缩小步长| U
+    D -->|拒绝并回滚，缩小步长| H
     D -->|受阻或耗尽预算| L
     D -->|通过后提交缓存和相位| R
     L --> R
@@ -285,6 +290,13 @@ flowchart LR
 的分量提交前检查展开位姿，复用 [motion.rs](../crates/ansatz-core/src/motion.rs) 的四杆分支判据。
 状态回灌、缓存边界与失败语义见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)
 和 [ADR 0010](adr/0010-tracked-assembly-motion.md)。`solve` 仍采用单帧模型和密集矩阵。
+
+[spatial.rs](../crates/ansatz-core/src/spatial.rs) 从刚接合并后的图中识别包含主动转动副的四边回路。
+初始装配确定拓扑和类型，当前位姿确定分支及其余量。
+[球面四杆](../crates/ansatz-core/src/spherical.rs) 在单位球上求两个小圆的交点，
+[RSSR](../crates/ansatz-core/src/spatial/rssr.rs) 在输出圆上求定长连杆的两个闭合位置。
+解析结果只用于构造试探位姿，全装配仍需收敛并通过分支及限位检查。
+手动选解只发生在新会话，连续驱动的步长检查从选解完成后开始。详见 [ADR 0011](adr/0011-spatial-assembly-branches.md)。
 
 ## 7. 已知缺口与未来职责
 

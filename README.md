@@ -40,14 +40,21 @@ coaxial, distance (**anchored**), angle, and fixed.
 
 Use `MotionSession` (CLI `track`) for continuous drives on a compiled
 assembly. It tracks turns, checks active and passive travel at accepted
-substeps, and guards planar four-bar loops containing the drive. A blocked
+substeps, and guards planar four-bars, concurrent-axis spherical four-bars
+and skew RSSR linkages containing the drive. A blocked
 request returns the last accepted pose, a stop reason and `reached=false`.
+
+The [spatial lab](scripts/fusion360/README.md#第五阶段空间闭环) adds five
+standalone parametric scenes. A shared crank can drive two rods in four
+assembly modes. Initialize a fresh session with `select_branches` (WASM
+`selectBranches`, CLI `track --branches=-1,1`). The signs follow the
+ordered joint IDs in `branches`. Motion stays on the selected branch.
 
 `advance` accepts a previous pose and explicit unwrapped phases, limits the
 selected drive and checks the assembly branch of a grounded planar four-bar.
 `CompiledAssembly` (WASM `AssemblySession`) merges explicit welds, splits
 independent components at ground and reuses unaffected solutions on drive edits.
-See the [Fusion 360 lab](scripts/fusion360/README.md) for 13 offline scenes,
+See the [Fusion 360 lab](scripts/fusion360/README.md) for 13 Gallery scenes,
 including a comparison of direct and guarded drives on real assemblies.
 
 Numerical core: Levenberg–Marquardt with analytic Jacobians in the local SO(3)
@@ -241,7 +248,7 @@ criteria. Its current sequence is:
 The separate evolve track remains at Stage A: baseline evaluation, lineage
 recording, and listing manual proposals. Automatic apply/build, LLM proposals,
 and corpus co-evolution are planned stages with additional evaluator and
-execution requirements. HarmonyOS delivery, passive joint limits, screw joints,
+execution requirements. HarmonyOS delivery, swept passive limits, screw joints,
 splines, and URDF import are future work, not evidence of current capability.
 
 ## Acknowledgements

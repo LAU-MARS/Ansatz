@@ -25,6 +25,7 @@ ADR 记录影响接口、数值行为或长期演进的重要选择，解释为�
 | [0008](0008-onshape-first-integration.md) | 未来 CAD 集成优先 Onshape | 未来集成的已采纳方向 | 2026-10-13 |
 | [0009](0009-assembly-motion-and-sessions.md) | 显式运动状态与可回滚的增量装配会话 | 已采纳，开发版 | 2026-12-15 |
 | [0010](0010-tracked-assembly-motion.md) | 编译装配中的连续运动、被动限位与闭环复测 | 已采纳，开发版 | 2026-12-15 |
+| [0011](0011-spatial-assembly-branches.md) | 空间闭环的分支选择与连续追踪 | 已采纳，开发版 | 2026-12-15 |
 
 ## 新增记录
 

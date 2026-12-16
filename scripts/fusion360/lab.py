@@ -1,4 +1,4 @@
-"""Build the four-stage offline WASM laboratory using the real Gallery OBJ files."""
+"""Build the offline WASM laboratory with the Gallery and original spatial rigs."""
 
 import argparse
 import json
@@ -12,6 +12,7 @@ import door
 from fusion_adapter import occurrence_frames, xyz
 import gears
 import gallery
+import spatial_lab
 from run import ROOT, WORK, build_page, mesh, save
 
 DATA = gallery.GALLERY.parent
@@ -250,6 +251,7 @@ def main():
             f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=index.html#{target}">'
             f'<a href="index.html#{target}">打开第 {n} 阶段</a>', encoding="utf-8")
     print(OUT / "index.html")
+    print(spatial_lab.build(args.pkg, OUT))
 
 
 if __name__ == "__main__":

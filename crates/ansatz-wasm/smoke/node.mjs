@@ -167,4 +167,65 @@ try {
 } finally {
   tracked.free();
 }
+
+// A universal joint with 30° shaft angle. Four revolute axes meet at zero.
+// Keep the smoke test independent of the Python fixtures and the web package.
+const cardan = {
+  entities: [...rig.entities, { id: 4, geometry: rig.entities[0].geometry }],
+  constraints: [{ id: 90, kind: { type: 'fixed', a: 1 } }, ...[
+    [1, 2, 1, 0, 0],
+    [2, 3, 0, 1, 0],
+    [3, 4, 0, 0, 1],
+    [1, 4, Math.sqrt(3) / 2, 0.5, 0],
+  ].map(([a, b, x, y, z], i) => {
+    const line = { origin: zero, direction: { x, y, z } };
+    return { id: i + 1, kind: { type: 'revolute', a, b, a_axis: line, b_axis: line } };
+  })],
+};
+for (const side of [-1, 1]) {
+  const session = new wasm.MotionSession({ model: cardan });
+  try {
+    const initial = session.snapshot();
+    for (const [joint, signs, kind] of [
+      [1, [1.5], 'invalid_json'],
+      [1, [128], 'invalid_json'],
+      [1, [], 'invalid_model'],
+      [1, [0], 'invalid_model'],
+      [1, [1, -1], 'invalid_model'],
+      [44, [1], 'invalid_model'],
+    ]) {
+      const rejected = session.selectBranches(joint, signs);
+      assert.equal(rejected.ok, false);
+      assert.equal(rejected.error.kind, kind);
+      assert.deepEqual(session.snapshot(), initial);
+    }
+    const selection = session.selectBranches(1, [side]);
+    assert.equal(selection.ok, true);
+    assert.equal(selection.result.reached, true);
+    const motion = session.driveTrace(1, Math.PI / 4);
+    assert.equal(motion.ok, true);
+    const { result, frames } = motion.result;
+    assert.equal(result.reached, true);
+    assert.ok(frames.length > 1);
+    for (const report of [selection.result, ...frames, result]) {
+      assert.equal(report.branches.length, 1);
+      const branch = report.branches[0];
+      assert.equal(branch.kind, 'spherical_4r');
+      assert.deepEqual(branch.joints, [1, 2, 3, 4]);
+      assert.equal(branch.side, side);
+      assert.ok(branch.margin > 0);
+    }
+    // Orthogonality of the two moving cross axes fixes the output phase
+    // modulo pi. The positive branch is the half-turn away from the seed.
+    const output = result.phases.find(p => p.constraint_id === 4).value;
+    const expected = Math.atan(2 / Math.sqrt(3)) + (side === 1 ? Math.PI : 0);
+    assert.ok(Math.abs(output - expected) < 1e-10);
+    const late = session.selectBranches(1, [-side]);
+    assert.equal(late.ok, false);
+    assert.equal(late.error.kind, 'invalid_model');
+    assert.deepEqual(session.snapshot().result, result.report);
+  } finally {
+    session.free();
+  }
+}
 console.log('wasm smoke: ALL PASS');

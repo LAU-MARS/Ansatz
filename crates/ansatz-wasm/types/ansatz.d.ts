@@ -285,6 +285,12 @@ export type IncrementalEnvelope = ReportEnvelope<IncrementalReport>;
 export interface TrackingInput extends AssemblyInput {
   limits?: { joint_id: number; min?: number | null; max?: number | null }[];
 }
+export interface BranchState {
+  kind: 'spherical_4r' | 'rssr';
+  joints: [number, number, number, number];
+  side: -1 | 0 | 1;
+  margin: number;
+}
 export interface TrackedReport {
   report: IncrementalReport;
   requested: number;
@@ -296,10 +302,11 @@ export interface TrackedReport {
   retries: number;
   max_rotation: number;
   phases: JointPhase[];
+  branches: BranchState[];
 }
 export interface TrackedPath {
   result: TrackedReport;
-  frames: { applied: number; report: IncrementalReport }[];
+  frames: { applied: number; report: IncrementalReport; branches: BranchState[] }[];
 }
 export type TrackedEnvelope = ReportEnvelope<TrackedReport>;
 export type TrackedPathEnvelope = ReportEnvelope<TrackedPath>;

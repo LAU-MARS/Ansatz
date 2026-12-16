@@ -149,7 +149,7 @@ pub(crate) struct Hinge {
 }
 
 impl Hinge {
-    fn world(&self, entities: &[Entity]) -> ([f64; 3], [f64; 3]) {
+    pub(crate) fn world(&self, entities: &[Entity]) -> ([f64; 3], [f64; 3]) {
         // 索引由已通过装配校验的模型建立，solve 保持实体顺序。
         let Geometry::Rigid3 { pose } = entities[self.body].geometry else {
             unreachable!()
@@ -158,7 +158,8 @@ impl Hinge {
         let t = pose.translation;
         let p = self.axis.origin;
         let d = self.axis.direction;
-        let n = mat3_mul_vec(&r, [d.x, d.y, d.z]);
+        let scale = d.x.abs().max(d.y.abs()).max(d.z.abs());
+        let n = mat3_mul_vec(&r, [d.x / scale, d.y / scale, d.z / scale]);
         (
             v3::add([t.x, t.y, t.z], mat3_mul_vec(&r, [p.x, p.y, p.z])),
             v3::scale(n, 1.0 / v3::norm(n)),

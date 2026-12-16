@@ -51,6 +51,9 @@ enum Command {
         /// 输出每个目标的所有已接受子步及最终报告
         #[arg(long)]
         trace: bool,
+        /// Initial spatial branch signs, ordered by circuit joint IDs
+        #[arg(long, value_delimiter = ',', allow_hyphen_values = true)]
+        branches: Option<Vec<i8>>,
     },
     /// 导出 JSON Schema（与 schema/ 目录下已提交契约比对，CI 防漂移）
     ExportSchema {
@@ -81,7 +84,11 @@ fn main() {
         Command::Solve => cmd_solve(),
         Command::Advance => cmd_advance(),
         Command::Incremental { drive } => cmd_incremental(&drive),
-        Command::Track { drive, trace } => cmd_track(&drive, trace),
+        Command::Track {
+            drive,
+            trace,
+            branches,
+        } => cmd_track(&drive, trace, branches.as_deref()),
         Command::ExportSchema { which } => cmd_export_schema(which),
     };
     std::process::exit(code);
@@ -149,7 +156,7 @@ fn cmd_incremental(drives: &[(u32, f64)]) -> i32 {
     0
 }
 
-fn cmd_track(drives: &[(u32, f64)], trace: bool) -> i32 {
+fn cmd_track(drives: &[(u32, f64)], trace: bool, branches: Option<&[i8]>) -> i32 {
     let input = match request::<TrackingInput>() {
         Ok(r) => r,
         Err(code) => return code,
@@ -158,6 +165,11 @@ fn cmd_track(drives: &[(u32, f64)], trace: bool) -> i32 {
         Ok(s) => s,
         Err(e) => return tool_error(e.kind_name(), &e.human_message()),
     };
+    if let Some(signs) = branches {
+        if let Err(e) = session.select_branches(drives[0].0, signs) {
+            return tool_error(e.kind_name(), &e.human_message());
+        }
+    }
     for &(id, target) in drives {
         let code = if trace {
             session

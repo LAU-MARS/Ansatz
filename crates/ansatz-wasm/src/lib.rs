@@ -149,6 +149,15 @@ impl MotionSession {
     pub fn drive_traced(&mut self, joint_id: u32, target: f64) -> JsValue {
         result_to_js(self.session.drive_traced(joint_id, target))
     }
+
+    /// Discrete initialization on a new session, before any motion.
+    #[wasm_bindgen(js_name = selectBranches)]
+    pub fn select_branches(&mut self, joint_id: u32, signs: &JsValue) -> JsValue {
+        match from_value::<Vec<i8>>(signs.clone()) {
+            Ok(values) => result_to_js(self.session.select_branches(joint_id, &values)),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
+    }
 }
 
 /// 字符串求解：与 FFI `ansatz_solve_json` 的 JSON 信封完全一致。

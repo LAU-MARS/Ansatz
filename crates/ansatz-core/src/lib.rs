@@ -38,6 +38,8 @@ pub mod motion;
 pub mod report;
 pub mod so3;
 pub mod solver;
+mod spatial;
+mod spherical;
 pub mod tracking;
 
 pub use model::{

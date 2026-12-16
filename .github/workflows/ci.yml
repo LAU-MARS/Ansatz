@@ -77,6 +77,16 @@ jobs:
           node-version: 20
       - name: Node 冒烟（对 parity 期望文件做十六进制位模式断言）
         run: node crates/ansatz-wasm/smoke/node.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 空间闭环的独立几何复算和原生 CLI 与 WASM 逐帧对照
+        run: |
+          python -m pip install numpy
+          cargo build --release --locked -p ansatz-cli
+          python scripts/fusion360/spatial_cases.py
+          python scripts/fusion360/bench_spatial.py
+          node scripts/fusion360/spatial_parity.mjs
 
   schema-drift:
     name: schema 漂移检查
@@ -106,6 +116,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install numpy
       - run: python scripts/fusion360/test_bench.py
+      - run: python scripts/fusion360/test_spatial.py
 
   evolve-eval:
     # 自进化实验区（evolve/，独立 workspace）：黄金语料回归。

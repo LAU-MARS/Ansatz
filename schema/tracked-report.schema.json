@@ -15,6 +15,13 @@
       "format": "uint32",
       "minimum": 0
     },
+    "branches": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BranchState"
+      }
+    },
     "max_rotation": {
       "description": "Largest rigid body rotation between consecutive accepted poses, radians.",
       "type": "number",
@@ -71,6 +78,51 @@
     "phases"
   ],
   "$defs": {
+    "BranchKind": {
+      "type": "string",
+      "enum": [
+        "spherical_4r",
+        "rssr"
+      ]
+    },
+    "BranchState": {
+      "type": "object",
+      "properties": {
+        "joints": {
+          "description": "Drive, input-to-coupler, coupler-to-output, output-to-base IDs.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "kind": {
+          "$ref": "#/$defs/BranchKind"
+        },
+        "margin": {
+          "description": "Absolute sine of the oriented branch angle, between zero and one.",
+          "type": "number",
+          "format": "double"
+        },
+        "side": {
+          "description": "-1 or +1, zero at a singular configuration.",
+          "type": "integer",
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "joints",
+        "side",
+        "margin"
+      ]
+    },
     "Entity": {
       "description": "模型中的一个实体：稳定 id + 几何数据。",
       "type": "object",

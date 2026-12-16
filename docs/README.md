@@ -13,13 +13,14 @@
 | 接下来先做什么，依赖和验收门是什么 | [演进 roadmap](roadmap.md) |
 | 如何运行产品与绑定 | [英文 README](../README.md) / [中文 README](../README.zh-CN.md) |
 | 评测器、提案投递箱和谱系目前实际能做什么 | [evolve 实验区](../evolve/README.zh-CN.md) |
-| 如何查看四阶段三维交互、批测结果与失败反例 | [Fusion 360 三维装配实验室](../scripts/fusion360/README.md) |
+| 如何查看五阶段三维交互、批测结果与失败反例 | [Fusion 360 与空间闭环实验室](../scripts/fusion360/README.md) |
+| 如何选择装配分支、保持连续运动并阻止跨越不可达区 | [空间闭环的分支选择与追踪](adr/0011-spatial-assembly-branches.md) |
 | 输入输出字段和允许的数据形状 | [模型 Schema](../schema/model.schema.json) / [报告 Schema](../schema/solve-report.schema.json) |
 
 ## 文档基线与状态
 
 发布基线为 `51d18d4`（Ansatz `0.4.0`，evolve `0.2.0`）。
-2026-12-15 补充了开发版装配实验，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md) 和 [ADR 0010](adr/0010-tracked-assembly-motion.md)。
+2026-12-15 补充了开发版装配实验，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)、[ADR 0010](adr/0010-tracked-assembly-motion.md) 和 [ADR 0011](adr/0011-spatial-assembly-branches.md)。
 
 | 范围 | 基线状态 |
 |---|---|
@@ -27,7 +28,7 @@
 | 数值与诊断 | 局部 SO(3) 增量、尺度均衡的密集 SVD、有限分解预算、直接矛盾证明 |
 | 回归与裁判 | 数值反例、位级 parity、完整报告检查及独立几何可行性检查 |
 | 演进实验区 | Stage A：评测当前二进制、归档基线、扫描并列出提案 |
-| 装配运动与增量求解 | 主动限位、跨圈传动、平面四杆、显式刚接与独立分量缓存已接入 Rust、CLI 和 WASM |
+| 装配运动与增量求解 | 子步主被动限位、跨圈传动、平面四杆、球面四杆与 RSSR 分支追踪、显式刚接和分量缓存已接入 Rust、CLI 和 WASM |
 | 一般 2D、通用拖拽、稀疏后端、自动提案应用和在线 CAD 适配 | 计划，详见 roadmap |
 
 “已采纳”描述决策状态；具体能力是否已实现，应查看 ADR 的实施状态和
@@ -44,7 +45,7 @@ docs/
 └── adr/
     ├── README.md       决策索引与状态约定
     ├── template.md     新决策记录模板
-    └── 000*.md         具体决策、替代方案、后果及实现证据
+    └── 0*.md           具体决策、替代方案、后果及实现证据
 ```
 
 ## 事实从哪里来

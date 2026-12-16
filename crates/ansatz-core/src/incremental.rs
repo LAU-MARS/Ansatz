@@ -954,7 +954,7 @@ impl CompiledAssembly {
         constraint_id: u32,
         target: f64,
     ) -> Result<IncrementalReport, SolveError> {
-        self.drive_checked(constraint_id, target, None, |_| true)
+        self.drive_checked(constraint_id, target, None, None, |_| true)
     }
 
     /// The motion guard sees a converged, expanded candidate before any
@@ -964,6 +964,7 @@ impl CompiledAssembly {
         constraint_id: u32,
         target: f64,
         phases: Option<&BTreeMap<u32, f64>>,
+        prediction: Option<&BTreeMap<usize, Pose3>>,
         accept: impl FnOnce(&IncrementalReport) -> bool,
     ) -> Result<IncrementalReport, SolveError> {
         if self.current.outcome != SolveOutcome::Converged {
@@ -990,7 +991,7 @@ impl CompiledAssembly {
             tree_components: self.current.stats.tree_components,
             ..Default::default()
         };
-        if *joint == Some(target) {
+        if *joint == Some(target) && prediction.is_none() {
             stats.reused_components = stats.components;
             let mut report = self.snapshot();
             report.stats = stats;
@@ -1005,6 +1006,21 @@ impl CompiledAssembly {
         }
         stats.affected_components.push(index);
         let mut bodies = self.bodies.clone();
+        if let Some(seed) = prediction {
+            // Only seed free slots of the edited core. The ordinary solve
+            // verifies the full model including any extra constraints.
+            for &i in &part.slots {
+                if let Some(&pose) = seed.get(&i) {
+                    if !part
+                        .core
+                        .iter()
+                        .any(|c| matches!(c.kind, Kind::Fixed { a, .. } if a==bodies[i].id))
+                    {
+                        bodies[i].geometry = Geometry::Rigid3 { pose };
+                    }
+                }
+            }
+        }
         let mut dirty = vec![false; bodies.len()];
         part.update(
             &mut Frame {
