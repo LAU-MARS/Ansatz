@@ -62,11 +62,14 @@ nav a{display:flex;align-items:center;color:#c6d6e0;text-decoration:none;font-si
 nav a:hover{color:white;background:#1b384d;border-bottom-color:#5edbc5}
 @media(max-width:1150px){nav button,nav a{padding:0 10px}.brand small{display:none}}
 @media(max-width:780px){nav a{height:43px;font-size:13px;padding:0 5px;justify-content:center;flex:1}.brand small{display:block}}
-@media(max-width:480px){nav i{display:none}nav a,nav button{padding:0 2px;white-space:nowrap}}
+@media(max-width:1290px){nav a,nav button{padding:0 10px}.brand small{display:none}}
+@media(max-width:975px){nav i{display:none}nav a,nav button{padding:0 7px;white-space:nowrap}}
+@media(max-width:780px){.brand small{display:block}nav a,nav button{padding:0 2px;white-space:nowrap}}
+@media(max-width:380px){nav{gap:1px}nav a,nav button{font-size:12px;padding:0}}
 </style>
 <header>
  <div class="brand"><svg viewBox="0 0 34 34" fill="none" stroke="#75e4d0" stroke-width="2.8"><path d="M4 26 16 5l13 21H4Zm6-10 13 1-7 10"/><g fill="#10283b"><circle cx="16" cy="6" r="3"/><circle cx="5" cy="26" r="3"/><circle cx="29" cy="26" r="3"/></g></svg>Ansatz<small>三维装配实验室</small></div>
- <nav aria-label="研发阶段"><button data-stage="1"><i>01</i>装配评测</button><button data-stage="2"><i>02</i>连续运动</button><button data-stage="3"><i>03</i>增量求解</button><button data-stage="4"><i>04</i>闭环复测</button><a href="stage-5.html"><i>05</i>空间闭环</a></nav>
+ <nav aria-label="研发阶段"><button data-stage="1"><i>01</i>装配评测</button><button data-stage="2"><i>02</i>连续运动</button><button data-stage="3"><i>03</i>增量求解</button><button data-stage="4"><i>04</i>闭环复测</button><a href="stage-5.html"><i>05</i>空间闭环</a><a href="stage-6.html"><i>06</i>多轴驱动</a></nav>
  <div class="version"><i class="dot"></i><span id="version">WASM</span></div>
 </header>
 <main>

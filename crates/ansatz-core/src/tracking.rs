@@ -2,10 +2,12 @@
 //! both the component cache and the unwrapped joint coordinates untouched.
 //! Limits are sampled at accepted poses, not a swept-volume guarantee.
 
+mod history;
+mod limits;
 pub use crate::spatial::{BranchKind, BranchState};
 use crate::{
     assembly::lift_near,
-    incremental::{AssemblyInput, CompiledAssembly, IncrementalReport},
+    incremental::{AssemblyInput, CompiledAssembly, Coordinate, IncrementalReport},
     motion::JointPhase,
     so3::{mat3_mul_mat, mat3_transpose, rotation, v3},
     spatial::{Linkages, Rings},
@@ -13,6 +15,7 @@ use crate::{
 };
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::f64::consts::PI;
+use limits::{Key, Limits};
 
 pub(crate) const MAX_ROTATION: f64 = PI / 18.; // per accepted step, bodies and revolute joints
 const MAX_STEPS: u32 = 1024;
@@ -29,6 +32,12 @@ const MAX_LIMIT_REFINEMENTS: u32 = 28;
 )]
 pub struct JointLimit {
     pub joint_id: u32,
+    /// Required for cylindrical rotation or slide. Omit for scalar joints.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub coordinate: Option<Coordinate>,
     pub min: Option<f64>,
     pub max: Option<f64>,
 }
@@ -66,6 +75,8 @@ pub struct TrackingInput {
 )]
 pub enum TrackingStop {
     JointLimit,
+    /// The coordinate is invariant under the recognized linkage geometry.
+    LockedCoordinate,
     Singular,
     BranchChange,
     StepTooLarge,
@@ -81,6 +92,11 @@ pub enum TrackingStop {
     serde(deny_unknown_fields)
 )]
 pub struct TrackedReport {
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub coordinate: Option<Coordinate>,
     /// Last accepted frame. Stats describe that frame, not all retries.
     pub report: IncrementalReport,
     pub requested: f64,
@@ -89,8 +105,40 @@ pub struct TrackedReport {
     pub reached: bool,
     pub stopped: Option<TrackingStop>,
     pub blocking_joint: Option<u32>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub blocking_coordinate: Option<Coordinate>,
     pub steps: u32,
     pub retries: u32,
+    /// Accepted steps initialized from earlier poses on this same drive.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_zero"))]
+    pub reversal_seeds: u32,
+    /// Optional tangent evidence at the last accepted pose after a stop.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub drive_probe: Option<crate::incremental::DriveProbe>,
+    /// Ordered joint IDs on the independent path proving fixed axial travel.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub axial_lock_path: Vec<u32>,
+    /// Ordered [support pivot, moving pivot, rail, opposite pivot] circuit.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub slider_circuit: Option<[u32; 4]>,
+    /// (input, preceding DOF, new DOF) after activation of the drive.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub mobility_changes: Vec<(f64, u32, u32)>,
     /// Largest rigid body rotation between consecutive accepted poses, radians.
     pub max_rotation: f64,
     pub phases: Vec<JointPhase>,
@@ -124,6 +172,11 @@ pub struct TrackedPath {
     pub frames: Vec<TrackingFrame>,
 }
 
+#[cfg(feature = "serde")]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 fn invalid(reason: &str) -> SolveError {
     SolveError::InvalidModel {
         reason: reason.into(),
@@ -133,10 +186,14 @@ fn invalid(reason: &str) -> SolveError {
 type Coordinates = BTreeMap<u32, f64>;
 
 fn phases(report: &IncrementalReport, previous: &Coordinates) -> Coordinates {
+    unwrap_angles(report, previous, "revolute")
+}
+
+fn unwrap_angles(report: &IncrementalReport, previous: &Coordinates, kind: &str) -> Coordinates {
     report
         .joints
         .iter()
-        .filter(|j| j.joint_kind == "revolute")
+        .filter(|j| j.joint_kind == kind)
         .map(|j| {
             let id = j.constraint_id;
             (
@@ -157,6 +214,33 @@ fn coordinate(report: &IncrementalReport, angles: &Coordinates, id: u32) -> Opti
             .find(|j| j.constraint_id == id && j.joint_kind == "prismatic")
             .map(|j| j.value)
     })
+}
+
+// With a second twist fixed, a half-turn of this coordinate forces
+// quaternion w=0. The other twist is then undefined or also a half-turn.
+// Test the entire unwrapped interval before sampling any intermediate pose.
+fn crosses_twist_singularity(
+    report: &IncrementalReport,
+    id: u32,
+    channel: Option<Coordinate>,
+    start: f64,
+    goal: f64,
+) -> bool {
+    let Some(axis @ (Coordinate::Rx | Coordinate::Ry | Coordinate::Rz)) = channel else {
+        return false;
+    };
+    if start == goal
+        || !report
+            .coordinates
+            .iter()
+            .any(|c| c.joint_id == id && c.coordinate != axis)
+    {
+        return false;
+    }
+    let (lo, hi) = (start.min(goal), start.max(goal));
+    let tau = core::f64::consts::TAU;
+    let first = PI + tau * libm::ceil((lo - PI - 1e-12) / tau);
+    first <= hi + 1e-12
 }
 
 fn rotation_step(before: &[Entity], after: &[Entity]) -> f64 {
@@ -186,8 +270,13 @@ pub struct MotionSession {
     reference: Vec<Entity>,
     selected: Option<Vec<Entity>>,
     started: bool,
-    limits: BTreeMap<u32, JointLimit>,
+    history: history::History,
+    limits: Limits,
+    locks: Vec<crate::incremental::Boundary>,
     angles: Coordinates,
+    // Keep cylinder turns across passive motion without accepting the
+    // ambiguous unqualified ID as a revolute drive or travel limit.
+    cylinder_angles: Coordinates,
     tolerance: f64,
 }
 
@@ -197,47 +286,43 @@ impl MotionSession {
     pub fn compile(mut input: TrackingInput) -> Result<Self, SolveError> {
         let tolerance = input.model.params.tolerance;
         input.model.params.max_iterations = input.model.params.max_iterations.min(256);
-        let assembly = CompiledAssembly::compile(AssemblyInput {
-            model: input.model.clone(),
-            welds: input.welds,
-        })?;
+        let limits = limits::collect(&input.model, input.limits)?;
+        let assembly = limits::admit(
+            &AssemblyInput {
+                model: input.model.clone(),
+                welds: input.welds,
+            },
+            &limits,
+        )?;
+        let locks = limits
+            .iter()
+            .filter_map(|(&(id, axis), l)| match (l.bound.min, l.bound.max) {
+                (Some(a), Some(b)) if a == b => Some((id, axis, a)),
+                _ => None,
+            })
+            .collect();
         let report = assembly.snapshot();
-        if report.outcome != SolveOutcome::Converged {
-            return Err(invalid("Tracking requires a converged initial assembly."));
-        }
         let angles = phases(&report, &Coordinates::new());
         let graph = Linkages::new(&input.model, &assembly);
-        let mut limits = BTreeMap::new();
-        for limit in input.limits {
-            let start = coordinate(&report, &angles, limit.joint_id)
-                .ok_or_else(|| invalid("Travel limits require a revolute or prismatic joint."))?;
-            if limit.min.is_some_and(|v| !v.is_finite())
-                || limit.max.is_some_and(|v| !v.is_finite())
-                || matches!((limit.min,limit.max),(Some(a),Some(b)) if a>b)
-                || limits.insert(limit.joint_id, limit).is_some()
-            {
-                return Err(invalid(
-                    "Expected unique joint limits, finite bounds and min <= max.",
-                ));
-            }
-            if (start - limit.clamp(start)).abs() > tolerance {
-                return Err(invalid("Initial pose outside joint travel."));
-            }
-        }
         Ok(Self {
             assembly,
             graph,
+            cylinder_angles: unwrap_angles(&report, &Coordinates::new(), "cylindrical"),
             reference: report.entities,
             selected: None,
             started: false,
+            history: history::History::default(),
             limits,
+            locks,
             angles,
             tolerance,
         })
     }
 
     pub fn snapshot(&self) -> IncrementalReport {
-        self.assembly.snapshot()
+        let mut r = self.assembly.snapshot();
+        r.dof_with_locks = self.assembly.dof_with_locks(&self.locks);
+        r
     }
 
     /// Assemble a chosen combination at the measured initial input. Signs
@@ -288,16 +373,12 @@ impl MotionSession {
         let mut accepted = None;
         let report = self
             .assembly
-            .drive_checked(id, start, None, Some(&seed), |report| {
+            .drive_checked(id, None, start, None, Some(&seed), |report| {
                 let next = phases(report, &Coordinates::new());
                 let branches = rings.states(&report.entities, tol);
                 if branches.iter().map(|b| b.side).ne(sides.iter().copied())
-                    || self.limits.iter().any(|(&joint, limit)| {
-                        match coordinate(report, &next, joint) {
-                            Some(value) => (value - limit.clamp(value)).abs() > tol,
-                            None => true,
-                        }
-                    })
+                    || !matches!(limits::violations(&self.limits,report,&next,
+                        &unwrap_angles(report,&Coordinates::new(),"cylindrical"),tol),Ok(h) if h.is_empty())
                 {
                     return false;
                 }
@@ -309,16 +390,26 @@ impl MotionSession {
         })?;
         self.angles = next;
         self.started = true;
+        self.cylinder_angles = unwrap_angles(&report, &Coordinates::new(), "cylindrical");
         self.selected = Some(report.entities.clone());
+        let mut report = report;
+        report.dof_with_locks = self.assembly.dof_with_locks(&self.locks);
         Ok(TrackedReport {
+            coordinate: None,
             report,
             requested: start,
             applied: start,
             reached: true,
             stopped: None,
             blocking_joint: None,
+            blocking_coordinate: None,
             steps: 0,
             retries: 0,
+            reversal_seeds: 0,
+            drive_probe: None,
+            axial_lock_path: Vec::new(),
+            slider_circuit: None,
+            mobility_changes: Vec::new(),
             max_rotation: 0.,
             branches,
             phases: self
@@ -333,13 +424,49 @@ impl MotionSession {
     }
 
     pub fn drive(&mut self, id: u32, target: f64) -> Result<TrackedReport, SolveError> {
-        self.advance(id, target, |_, _, _| {})
+        self.advance(id, None, target, |_, _, _| {})
+    }
+
+    pub fn coordinate_value(&self, id: u32, channel: Coordinate) -> Result<f64, SolveError> {
+        if channel == Coordinate::Rotation {
+            if let Some(&value) = self.cylinder_angles.get(&id) {
+                return Ok(value);
+            }
+        }
+        self.assembly.coordinate_value(id, channel)
+    }
+
+    pub fn drive_coordinate(
+        &mut self,
+        id: u32,
+        channel: Coordinate,
+        target: f64,
+    ) -> Result<TrackedReport, SolveError> {
+        self.advance(id, Some(channel), target, |_, _, _| {})
     }
 
     /// Opt-in trace includes every accepted pose; rejected trials never escape.
     pub fn drive_traced(&mut self, id: u32, target: f64) -> Result<TrackedPath, SolveError> {
+        self.trace(id, None, target)
+    }
+
+    pub fn drive_coordinate_traced(
+        &mut self,
+        id: u32,
+        channel: Coordinate,
+        target: f64,
+    ) -> Result<TrackedPath, SolveError> {
+        self.trace(id, Some(channel), target)
+    }
+
+    fn trace(
+        &mut self,
+        id: u32,
+        channel: Option<Coordinate>,
+        target: f64,
+    ) -> Result<TrackedPath, SolveError> {
         let mut frames = Vec::new();
-        let result = self.advance(id, target, |applied, report, branches| {
+        let result = self.advance(id, channel, target, |applied, report, branches| {
             frames.push(TrackingFrame {
                 branches: branches.to_vec(),
                 applied,
@@ -351,6 +478,7 @@ impl MotionSession {
     fn advance(
         &mut self,
         id: u32,
+        channel: Option<Coordinate>,
         target: f64,
         mut accept: impl FnMut(f64, &IncrementalReport, &[BranchState]),
     ) -> Result<TrackedReport, SolveError> {
@@ -358,40 +486,74 @@ impl MotionSession {
             return Err(invalid("Expected a finite target."));
         }
         let report = self.snapshot();
-        let start = coordinate(&report, &self.angles, id)
-            .ok_or_else(|| invalid("Unknown tracking drive."))?;
-        let goal = self.limits.get(&id).map_or(target, |l| l.clamp(target));
+        let start = if let Some(axis) = channel {
+            self.coordinate_value(id, axis)?
+        } else {
+            coordinate(&report, &self.angles, id)
+                .ok_or_else(|| invalid("Unknown tracking drive."))?
+        };
+        let goal = self
+            .limits
+            .get(&(id, channel))
+            .map_or(target, |l| l.bound.clamp(target));
         let distance = goal - start;
-        let step = if self.angles.contains_key(&id) {
+        let step = if channel.is_some_and(Coordinate::angular) || self.angles.contains_key(&id) {
             PI / 36.
         } else {
             1.
         };
         let count = libm::ceil(distance.abs() / step).max(1.);
         let mut result = TrackedReport {
+            coordinate: channel,
             report,
             requested: target,
             applied: start,
             reached: false,
             stopped: None,
             blocking_joint: None,
+            blocking_coordinate: None,
             steps: 0,
             retries: 0,
+            reversal_seeds: 0,
+            drive_probe: None,
+            axial_lock_path: Vec::new(),
+            slider_circuit: None,
+            mobility_changes: Vec::new(),
             max_rotation: 0.,
             phases: Vec::new(),
             branches: Vec::new(),
         };
-        let rings = self.graph.rings(id, &self.reference, self.tolerance);
+        let rings = self
+            .graph
+            .coordinate_rings(id, channel, &self.reference, self.tolerance);
         let stop = if let Some(rings) = rings {
             result.branches = rings.states(&result.report.entities, self.tolerance);
             if !distance.is_finite() || count > MAX_STEPS as f64 {
                 Some(TrackingStop::Budget)
+            } else if let Some(path) = (distance.abs() > self.tolerance * 32.
+                && (matches!(channel, Some(Coordinate::Slide | Coordinate::Rotation))
+                    || (channel.is_none() && !self.angles.contains_key(&id))))
+            .then(|| self.assembly.axial_lock(id, channel, &self.locks))
+            .flatten()
+            {
+                result.axial_lock_path = path;
+                Some(TrackingStop::LockedCoordinate)
+            } else if let Some(ids) = self.graph.sliders.obstruction(
+                id,
+                &result.report.entities,
+                distance,
+                self.tolerance,
+            ) {
+                result.slider_circuit = Some(ids);
+                Some(TrackingStop::Singular)
+            } else if crosses_twist_singularity(&result.report, id, channel, start, goal) {
+                Some(TrackingStop::Singular)
             } else if let Err(reason) =
                 rings.sweep(&result.report.entities, distance, self.tolerance)
             {
                 Some(reason)
             } else {
-                self.follow(&mut result, id, goal, count as u32, &rings, &mut accept)?
+                self.follow(&mut result, id, goal, step, &rings, &mut accept)?
             }
         } else {
             Some(TrackingStop::Budget)
@@ -399,12 +561,26 @@ impl MotionSession {
         result.stopped = stop.or_else(|| {
             if goal != target {
                 result.blocking_joint = Some(id);
+                result.blocking_coordinate = channel;
                 Some(TrackingStop::JointLimit)
             } else {
                 None
             }
         });
         result.reached = result.stopped.is_none();
+        if matches!(
+            result.stopped,
+            Some(
+                TrackingStop::NotConverged
+                    | TrackingStop::Singular
+                    | TrackingStop::LockedCoordinate
+                    | TrackingStop::BranchChange
+                    | TrackingStop::StepTooLarge
+            )
+        ) || (result.stopped == Some(TrackingStop::Budget) && result.retries > 0)
+        {
+            result.drive_probe = self.assembly.probe(id, channel, &self.locks);
+        }
         result.phases = self
             .angles
             .iter()
@@ -421,24 +597,32 @@ impl MotionSession {
         out: &mut TrackedReport,
         id: u32,
         goal: f64,
-        count: u32,
+        step: f64,
         rings: &Rings,
         accept: &mut impl FnMut(f64, &IncrementalReport, &[BranchState]),
     ) -> Result<Option<TrackingStop>, SolveError> {
-        let start = out.applied;
-        for n in 1..=count {
-            let nominal = if n == count {
-                goal
-            } else {
-                start + (goal - start) * (n as f64 / count as f64)
-            };
+        let key = (id, out.coordinate);
+        let tol = self.tolerance.min(1e-7);
+        // Count unsuccessful numerical reductions across the request, even
+        // when each nominal substep made a little progress. Keep the distinct
+        // bisection budget for verified travel limits.
+        let mut numerical_retries = 0;
+        for nominal in self.history.targets(key, out.applied, goal, step, tol) {
+            let retries_before = out.retries;
             let mut trial = nominal;
-            let mut boundary = None;
+            let mut boundary: Option<(f64, Key)> = None;
+            let mut confirming: Option<Key> = None;
             let mut halvings = 0;
             loop {
-                if out.steps + out.retries >= MAX_TRIALS || out.steps >= MAX_STEPS {
+                if out.steps + out.retries >= MAX_TRIALS
+                    || out.steps >= MAX_STEPS
+                    || numerical_retries >= 4 * MAX_BACKTRACKS
+                    || out.retries - retries_before >= 4 * MAX_BACKTRACKS
+                {
                     return Ok(Some(TrackingStop::Budget));
                 }
+                let previous = self.assembly.loop_seed(id);
+                let seed = self.history.prediction(key, out.applied, trial, tol);
                 let prediction = rings.predict(
                     &self.graph,
                     &out.report.entities,
@@ -450,15 +634,17 @@ impl MotionSession {
                 let mut verdict = Err((TrackingStop::NotConverged, None));
                 let report = self.assembly.drive_checked(
                     id,
+                    out.coordinate,
                     trial,
                     Some(&self.angles),
-                    prediction.as_ref(),
+                    seed.or(prediction.as_ref()),
                     |report| {
                         verdict = Self::check(
                             &out.report,
                             report,
                             rings,
                             &self.angles,
+                            &self.cylinder_angles,
                             &self.limits,
                             self.tolerance,
                         );
@@ -467,10 +653,28 @@ impl MotionSession {
                 )?;
                 match verdict {
                     Ok((next, rotation)) => {
+                        confirming = None;
+                        if seed.is_some() {
+                            out.reversal_seeds += 1;
+                        }
+                        if self.history.same_drive(key)
+                            && report.dof_remaining != out.report.dof_remaining
+                        {
+                            out.mobility_changes.push((
+                                trial,
+                                out.report.dof_remaining,
+                                report.dof_remaining,
+                            ));
+                        }
+                        self.history
+                            .accepted(key, out.applied, trial, previous, tol);
+                        self.cylinder_angles =
+                            unwrap_angles(&report, &self.cylinder_angles, "cylindrical");
                         self.angles = next;
                         out.max_rotation = out.max_rotation.max(rotation);
                         out.steps += 1;
                         out.report = report;
+                        out.report.dof_with_locks = self.assembly.dof_with_locks(&self.locks);
                         out.applied = trial;
                         self.started = true;
                         out.branches = rings.states(&out.report.entities, self.tolerance);
@@ -483,7 +687,8 @@ impl MotionSession {
                             trial += (upper - trial) * 0.5;
                             halvings += 1;
                             if trial == out.applied || halvings >= MAX_LIMIT_REFINEMENTS {
-                                out.blocking_joint = Some(joint);
+                                out.blocking_joint = Some(joint.0);
+                                out.blocking_coordinate = joint.1;
                                 return Ok(Some(TrackingStop::JointLimit));
                             }
                         } else {
@@ -493,18 +698,68 @@ impl MotionSession {
                     }
                     Err((reason, blocker)) => {
                         out.retries += 1;
-                        if let Some(joint) = blocker {
-                            if let Some(current) = coordinate(&out.report, &self.angles, joint) {
-                                let limit = &self.limits[&joint];
-                                let next =
-                                    coordinate(&report, &phases(&report, &self.angles), joint)
-                                        .unwrap_or(current);
+                        if blocker.is_none() && boundary.is_none() {
+                            numerical_retries += 1;
+                        }
+                        if let Some(mut joint) = blocker {
+                            // A half-step can add a marginal violation on a
+                            // different joint. Prefer the original blocker
+                            // only if this trial independently confirms it.
+                            if let Some(first) = confirming.take() {
+                                let guard = &self.limits[&first];
+                                if guard
+                                    .value(
+                                        &report,
+                                        &phases(&report, &self.angles),
+                                        &unwrap_angles(
+                                            &report,
+                                            &self.cylinder_angles,
+                                            "cylindrical",
+                                        ),
+                                    )
+                                    .is_some_and(|v| {
+                                        (v - guard.bound.clamp(v)).abs() > self.tolerance
+                                    })
+                                {
+                                    joint = first;
+                                }
+                            }
+                            let travel = &self.limits[&joint];
+                            let limit = &travel.bound;
+                            if let Some(current) =
+                                travel.value(&out.report, &self.angles, &self.cylinder_angles)
+                            {
+                                let next = travel
+                                    .value(
+                                        &report,
+                                        &phases(&report, &self.angles),
+                                        &unwrap_angles(
+                                            &report,
+                                            &self.cylinder_angles,
+                                            "cylindrical",
+                                        ),
+                                    )
+                                    .unwrap_or(current);
                                 if (next < current
                                     && limit.min.is_some_and(|v| current - v <= self.tolerance))
                                     || (next > current
                                         && limit.max.is_some_and(|v| v - current <= self.tolerance))
                                 {
-                                    out.blocking_joint = Some(joint);
+                                    // A distant proposal can choose a different solution.
+                                    // Confirm an outward stop at a smaller displacement.
+                                    let marginal =
+                                        (next - limit.clamp(next)).abs() <= self.tolerance * 32.;
+                                    if (halvings == 0 || (marginal && halvings < 6))
+                                        && boundary.is_none()
+                                        && (trial - out.applied).abs() > self.tolerance * 4.
+                                    {
+                                        confirming = Some(joint);
+                                        trial = out.applied + (trial - out.applied) * 0.5;
+                                        halvings += 1;
+                                        continue;
+                                    }
+                                    out.blocking_joint = Some(joint.0);
+                                    out.blocking_coordinate = joint.1;
                                     return Ok(Some(reason));
                                 }
                             }
@@ -521,7 +776,8 @@ impl MotionSession {
                             || (half - out.applied).abs() <= self.tolerance
                             || halvings >= limit
                         {
-                            out.blocking_joint = blocker;
+                            out.blocking_joint = blocker.map(|k| k.0);
+                            out.blocking_coordinate = blocker.and_then(|k| k.1);
                             return Ok(Some(reason));
                         }
                         trial = half;
@@ -537,9 +793,10 @@ impl MotionSession {
         to: &IncrementalReport,
         rings: &Rings,
         angles: &Coordinates,
-        limits: &BTreeMap<u32, JointLimit>,
+        cylinders: &Coordinates,
+        limits: &Limits,
         tolerance: f64,
-    ) -> Result<(Coordinates, f64), (TrackingStop, Option<u32>)> {
+    ) -> Result<(Coordinates, f64), (TrackingStop, Option<Key>)> {
         if to.outcome != SolveOutcome::Converged {
             return Err((TrackingStop::NotConverged, None));
         }
@@ -555,12 +812,20 @@ impl MotionSession {
         {
             return Err((TrackingStop::StepTooLarge, None));
         }
-        for (&id, limit) in limits {
-            let Some(value) = coordinate(to, &next, id) else {
+        let lifted = unwrap_angles(to, cylinders, "cylindrical");
+        if lifted.iter().any(|(id, v)| {
+            cylinders
+                .get(id)
+                .is_some_and(|prev| (v - prev).abs() > MAX_ROTATION)
+        }) {
+            return Err((TrackingStop::StepTooLarge, None));
+        }
+        for (&key, travel) in limits {
+            let Some(value) = travel.value(to, &next, &lifted) else {
                 return Err((TrackingStop::NotConverged, None));
             };
-            if (value - limit.clamp(value)).abs() > tolerance {
-                return Err((TrackingStop::JointLimit, Some(id)));
+            if (value - travel.bound.clamp(value)).abs() > tolerance {
+                return Err((TrackingStop::JointLimit, Some(key)));
             }
         }
         Ok((next, rotation))

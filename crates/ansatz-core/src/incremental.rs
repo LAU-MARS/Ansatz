@@ -6,12 +6,19 @@
 //!
 //! Drive edits persist. Failed edits return the attempted frame and leave the
 //! last converged pose, targets and component cache intact. No global cache.
-//! In a grounded revolute/prismatic loop with two independent coordinates,
-//! driving one holds a complementary passive coordinate when possible. This
+//! In a grounded loop, temporary passive coordinates can span remaining
+//! freedoms while replaying a drive. This
 //! selects a continuous solution without changing the reported mobility.
 //! This path retains the absolute, principal-angle semantics of [crate::solve].
 //! Use the motion API for explicit phase tracking, continuation and limits.
 
+mod axial;
+mod basis;
+mod passive;
+mod probe;
+mod repair;
+use crate::assembly::coordinate::Drive;
+pub use crate::assembly::coordinate::{Coordinate, CoordinateState};
 use crate::graph::{decompose_graph, GraphBlock};
 use crate::so3::{mat3_mul_vec, mat3_transpose, retract, rotation, v3};
 use crate::{
@@ -20,6 +27,8 @@ use crate::{
 };
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{format, vec, vec::Vec};
+pub use probe::DriveProbe;
+pub(crate) use repair::Boundary;
 
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -73,8 +82,21 @@ pub struct IncrementalReport {
     /// Welded groups expanded to the original entity IDs and input order.
     pub entities: Vec<Entity>,
     pub joints: Vec<JointState>,
+    /// Actuated coordinates of multi-DOF joints, measured from solved poses.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub coordinates: Vec<CoordinateState>,
     /// Sum of free DOF in the reduced components and any floating groups.
     pub dof_remaining: u32,
+    /// Local DOF after additionally enforcing zero-width travel intervals.
+    /// One-sided stops are inequalities and do not count as bilateral locks.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub dof_with_locks: Option<u32>,
     /// Maximum absolute residual on the reduced model and invariant constraints.
     pub max_residual: f64,
     pub stats: IncrementalStats,
@@ -459,12 +481,14 @@ impl Edge {
 /// A coupled core (possibly empty) and the trees that depend on it.
 #[derive(Debug, Clone)]
 struct Component {
+    drives: Vec<Drive>,
     slots: Vec<usize>,
     core: Vec<Constraint>,
     summary: Summary,
     edges: Vec<Edge>,
-    /// Index in the core and measured value. Only a solution preference.
-    passive: Option<(usize, f64)>,
+    /// Never included in the model, diagnostics or published drive targets.
+    passive: Option<Vec<passive::Hold>>,
+    regular_dof: Option<u32>,
 }
 
 fn can_propagate(kind: &Kind) -> bool {
@@ -576,9 +600,20 @@ impl Layout {
             core,
             summary,
             edges,
+            drives: Vec::new(),
             passive: None,
+            regular_dof: None,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct Edit {
+    id: u32,
+    target: f64,
+    added: bool,
+    channel: Option<Coordinate>,
+    seeded: bool,
 }
 
 struct Frame<'a> {
@@ -591,104 +626,8 @@ struct Frame<'a> {
 }
 
 impl Component {
-    /// With one spare DOF, independent LM steps can integrate small movements
-    /// along the solution manifold even when retracing the input. Select a
-    /// second local coordinate at the last converged pose. Probe rank with
-    /// zero iterations so dependent joints cannot bias the selection.
-    fn passive_coordinate(&self, model: &Model, edited: u32) -> Option<(usize, f64)> {
-        // Each probe includes a full rank and redundancy analysis. Bound the
-        // setup cost even on a large coupled core, then cache the choice.
-        const MAX_PROBES: usize = 8;
-        let mut probe = model.clone();
-        probe.params.max_iterations = 0;
-        let mut candidates = Vec::new();
-        let mut grounded = false;
-        for (i, c) in probe.constraints.iter_mut().enumerate() {
-            if matches!(c.kind, Kind::Fixed { .. }) {
-                grounded = true;
-                continue;
-            }
-            let id = c.id;
-            let drive = target_mut(c)?;
-            let measured = || self.summary.joints.iter().find(|j| j.constraint_id == id);
-            if id == edited {
-                *drive = Some(measured()?.value);
-            } else if drive.is_some() {
-                return None;
-            } else if candidates.len() < MAX_PROBES {
-                candidates.push((i, measured()?.value));
-            }
-        }
-        if !grounded || candidates.is_empty() {
-            return None;
-        }
-        let base = solve(&probe).ok()?;
-        if base.outcome != SolveOutcome::Converged || base.diagnostics.dof_remaining != 1 {
-            return None;
-        }
-        let mut best = None;
-        let mut condition = f64::INFINITY;
-        for (i, value) in candidates {
-            *target_mut(&mut probe.constraints[i])? = Some(value);
-            let trial = solve(&probe);
-            *target_mut(&mut probe.constraints[i])? = None;
-            if let Ok(r) = trial {
-                let k = r
-                    .diagnostics
-                    .jacobian_condition_estimate
-                    .unwrap_or(f64::INFINITY);
-                if r.outcome == SolveOutcome::Converged
-                    && r.diagnostics.dof_remaining == 0
-                    && k < condition
-                {
-                    best = Some((i, value));
-                    condition = k;
-                }
-            }
-        }
-        best
-    }
-
-    fn solve_loop(
-        &mut self,
-        model: &Model,
-        id: u32,
-        stats: &mut IncrementalStats,
-    ) -> Result<SolveReport, SolveError> {
-        let Some((i, value)) = self.passive.or_else(|| self.passive_coordinate(model, id)) else {
-            return solve(model);
-        };
-        let mut trial = model.clone();
-        *target_mut(&mut trial.constraints[i]).unwrap() = Some(value);
-        if let Ok(r) = solve(&trial) {
-            stats.iterations = stats.iterations.saturating_add(r.diagnostics.iterations);
-            if r.outcome == SolveOutcome::Converged && r.diagnostics.dof_remaining == 0 {
-                // Verify the unmodified constraints and recompute their actual
-                // rank at the candidate. Never commit the temporary drive.
-                *target_mut(&mut trial.constraints[i]).unwrap() = None;
-                trial.entities = r.entities;
-                trial.params.max_iterations = 0;
-                if let Ok(report) = solve(&trial) {
-                    if report.outcome == SolveOutcome::Converged
-                        && report.diagnostics.dof_remaining == 1
-                    {
-                        self.passive = Some((i, value));
-                        return Ok(report);
-                    }
-                }
-            }
-        }
-        // This coordinate may become singular or leave its feasible range.
-        self.passive = None;
-        solve(model)
-    }
-
-    fn update(
-        &mut self,
-        frame: &mut Frame<'_>,
-        edit: Option<(u32, f64, bool)>,
-    ) -> Result<(), SolveError> {
-        let id = edit.map(|(id, _, _)| id);
+    fn update(&mut self, frame: &mut Frame<'_>, edit: Option<Edit>) -> Result<(), SolveError> {
+        let id = edit.map(|e| e.id);
         let core_changed = id.is_none() || self.core.iter().any(|c| Some(c.id) == id);
         if !self.core.is_empty() && core_changed {
             let model = Model {
@@ -696,20 +635,10 @@ impl Component {
                 constraints: self.core.clone(),
                 params: frame.params,
             };
-            let report = if frame.phases.is_some()
-                && self
-                    .core
-                    .iter()
-                    .any(|c| matches!(c.kind, Kind::Transmission { .. }))
-            {
-                crate::solver::validate(&model)?;
-                crate::assembly::solve_with_phases(&model, frame.phases)?
-            } else if let Some((edited, _, _)) =
-                edit.filter(|&(_, _, added)| self.summary.dof == 1 + u32::from(added))
-            {
-                self.solve_loop(&model, edited, frame.stats)?
+            let report = if let Some(e) = edit {
+                self.solve_loop(&model, e, frame)?
             } else {
-                solve(&model)?
+                crate::assembly::solve_component(&model, None, &self.drives)?
             };
             for (&i, &e) in self.slots.iter().zip(report.entities.iter()) {
                 if !self
@@ -731,8 +660,24 @@ impl Component {
             let parent = frame.bodies[edge.parent];
             let mut child = frame.bodies[edge.child];
             let mut next = follows(pose(frame.previous[edge.parent]), pose(parent), pose(child));
-            if let Some((_, target, _)) = edit.filter(|_| is_edit) {
-                edge.apply_delta(parent, &mut next, target);
+            if let Some(Edit {
+                id: joint_id,
+                target,
+                channel,
+                ..
+            }) = edit.filter(|_| is_edit)
+            {
+                if let Some(channel) = channel {
+                    if let Some(d) = self
+                        .drives
+                        .iter()
+                        .find(|d| d.id == joint_id && d.coordinate == channel)
+                    {
+                        d.predict(parent.id, pose(parent), &mut next);
+                    }
+                } else {
+                    edge.apply_delta(parent, &mut next, target);
+                }
             }
             child.geometry = Geometry::Rigid3 { pose: next };
             let model = Model {
@@ -740,7 +685,12 @@ impl Component {
                 constraints: vec![fixed(edge.joint.id ^ 1, parent.id), edge.joint.clone()],
                 params: frame.params,
             };
-            let report = solve(&model)?;
+            let report = if self.drives.iter().any(|d| d.id == edge.joint.id) {
+                crate::solver::validate(&model)?;
+                crate::assembly::solve_with_drives(&model, None, &self.drives)?
+            } else {
+                solve(&model)?
+            };
             frame.stats.propagated_joints += 1;
             frame.bodies[edge.child] = report.entities[1];
             frame.dirty[edge.child] = true;
@@ -865,7 +815,11 @@ impl CompiledAssembly {
             for &k in &comp.blocks {
                 if matches!(
                     layout.constraints[k].kind,
-                    Kind::Revolute { .. } | Kind::Prismatic { .. }
+                    Kind::Revolute { .. }
+                        | Kind::Prismatic { .. }
+                        | Kind::Spherical { .. }
+                        | Kind::Cylindrical { .. }
+                        | Kind::Mate { .. }
                 ) {
                     drivers.insert(layout.constraints[k].id, n);
                 }
@@ -900,7 +854,9 @@ impl CompiledAssembly {
                 outcome: SolveOutcome::Converged,
                 entities: Vec::new(),
                 joints: Vec::new(),
+                coordinates: Vec::new(),
                 dof_remaining: 0,
+                dof_with_locks: None,
                 max_residual: 0.,
                 stats: IncrementalStats::default(),
             },
@@ -924,8 +880,15 @@ impl CompiledAssembly {
         dirty: &[bool],
         mut stats: IncrementalStats,
     ) -> Result<IncrementalReport, SolveError> {
+        let mut coordinates = Vec::new();
         let mut total = self.ground.clone();
         for part in &self.components {
+            for d in &part.drives {
+                coordinates.push(d.state(
+                    pose(bodies[self.group_of(d.a)]),
+                    pose(bodies[self.group_of(d.b)]),
+                )?);
+            }
             total.merge(&part.summary);
             for edge in &part.edges {
                 total.merge(&edge.summary);
@@ -941,7 +904,9 @@ impl CompiledAssembly {
                 .groups
                 .expand(bodies, &self.current.entities, dirty, &mut stats)?,
             joints: total.joints,
+            coordinates,
             dof_remaining: total.dof,
+            dof_with_locks: None,
             max_residual: total.residual,
             stats,
         })
@@ -954,7 +919,57 @@ impl CompiledAssembly {
         constraint_id: u32,
         target: f64,
     ) -> Result<IncrementalReport, SolveError> {
-        self.drive_checked(constraint_id, target, None, None, |_| true)
+        self.drive_checked(constraint_id, None, target, None, None, |_| true)
+    }
+
+    /// Set one scalar coordinate. Targets persist independently until recompile.
+    pub fn drive_coordinate(
+        &mut self,
+        id: u32,
+        coordinate: Coordinate,
+        target: f64,
+    ) -> Result<IncrementalReport, SolveError> {
+        self.drive_checked(id, Some(coordinate), target, None, None, |_| true)
+    }
+
+    /// Read a named coordinate, using the accepted target as turn reference.
+    pub fn coordinate_value(&self, id: u32, coordinate: Coordinate) -> Result<f64, SolveError> {
+        if let Some(state) = self
+            .current
+            .coordinates
+            .iter()
+            .find(|s| s.joint_id == id && s.coordinate == coordinate)
+        {
+            return Ok(state.value);
+        }
+        let part = self
+            .drivers
+            .get(&id)
+            .map(|&i| &self.components[i])
+            .ok_or_else(|| invalid("No editable joint."))?;
+        let joint = part
+            .core
+            .iter()
+            .chain(part.edges.iter().map(|e| &e.joint))
+            .find(|c| c.id == id)
+            .ok_or_else(|| invalid("Unknown joint."))?;
+        let d = Drive::new(joint, coordinate, 0.)?;
+        Ok(d.state(
+            pose(self.bodies[self.group_of(d.a)]),
+            pose(self.bodies[self.group_of(d.b)]),
+        )?
+        .value)
+    }
+
+    /// Save only the edited loop in merged-body coordinates.
+    pub(crate) fn loop_seed(&self, id: u32) -> Option<BTreeMap<usize, Pose3>> {
+        let part = &self.components[*self.drivers.get(&id)?];
+        part.core.iter().any(|c| c.id == id).then(|| {
+            part.slots
+                .iter()
+                .map(|&i| (i, pose(self.bodies[i])))
+                .collect()
+        })
     }
 
     /// The motion guard sees a converged, expanded candidate before any
@@ -962,6 +977,7 @@ impl CompiledAssembly {
     pub(crate) fn drive_checked(
         &mut self,
         constraint_id: u32,
+        channel: Option<Coordinate>,
         target: f64,
         phases: Option<&BTreeMap<u32, f64>>,
         prediction: Option<&BTreeMap<usize, Pose3>>,
@@ -976,14 +992,13 @@ impl CompiledAssembly {
         let &index = self
             .drivers
             .get(&constraint_id)
-            .ok_or_else(|| invalid("Expected a revolute or prismatic joint with a free body."))?;
+            .ok_or_else(|| invalid("Expected a joint with a free body."))?;
         let mut part = self.components[index].clone();
         let joint = part
             .core
             .iter_mut()
             .chain(part.edges.iter_mut().map(|e| &mut e.joint))
             .find(|c| c.id == constraint_id)
-            .and_then(target_mut)
             .ok_or_else(|| invalid("No editable joint for the requested drive."))?;
         let mut stats = IncrementalStats {
             rigid_groups: self.bodies.len(),
@@ -991,7 +1006,39 @@ impl CompiledAssembly {
             tree_components: self.current.stats.tree_components,
             ..Default::default()
         };
-        if *joint == Some(target) && prediction.is_none() {
+        let previous_target = if let Some(coordinate) = channel {
+            // At an exact half-turn all defined twists must also be
+            // half-turns. Never approximate an undefined coordinate by
+            // solving just inside the residual tolerance.
+            if matches!(coordinate, Coordinate::Rx | Coordinate::Ry | Coordinate::Rz) {
+                let half = |t: f64| libm::cos(t / 2.).abs() <= 1e-12;
+                if part.drives.iter().any(|d| {
+                    d.id == constraint_id
+                        && d.coordinate != coordinate
+                        && half(d.target) != half(target)
+                }) {
+                    return Err(invalid("Incompatible twist coordinates at a half-turn."));
+                }
+            }
+            if let Some(d) = part
+                .drives
+                .iter_mut()
+                .find(|d| d.id == constraint_id && d.coordinate == coordinate)
+            {
+                Some(core::mem::replace(&mut d.target, target))
+            } else {
+                let drive = Drive::new(joint, coordinate, target)?;
+                // Reject an undefined initial twist before changing the session.
+                self.coordinate_value(constraint_id, coordinate)?;
+                part.drives.push(drive);
+                None
+            }
+        } else {
+            target_mut(joint)
+                .ok_or_else(|| invalid("Expected a single-axis joint or a named coordinate."))?
+                .replace(target)
+        };
+        if previous_target == Some(target) && prediction.is_none() {
             stats.reused_components = stats.components;
             let mut report = self.snapshot();
             report.stats = stats;
@@ -1000,9 +1047,10 @@ impl CompiledAssembly {
             }
             return Ok(report);
         }
-        let added = joint.replace(target).is_none();
+        let added = previous_target.is_none();
         if added && part.core.iter().any(|c| c.id == constraint_id) {
             part.passive = None;
+            part.regular_dof = None;
         }
         stats.affected_components.push(index);
         let mut bodies = self.bodies.clone();
@@ -1031,7 +1079,13 @@ impl CompiledAssembly {
                 dirty: &mut dirty,
                 stats: &mut stats,
             },
-            Some((constraint_id, target, added)),
+            Some(Edit {
+                id: constraint_id,
+                target,
+                added,
+                channel,
+                seeded: prediction.is_some(),
+            }),
         )?;
         let previous = core::mem::replace(&mut self.components[index], part);
         let trial = self.report(&bodies, &dirty, stats);

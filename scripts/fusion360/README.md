@@ -1,6 +1,11 @@
 # Fusion 360 三维装配实验室
 
-体验空间闭环与多分支追踪，直接打开 `local-data/fusion360/lab/stage-5.html`。
+最新的[可靠性对照页](reliability_lab.md)使用 `local-data/fusion360/lab/reliability.html`。
+四个装配分别演示多圈回程、圆柱滑移上限、扰动后的限位修复和闭环奇异区折返。
+页面嵌入原生 CLI 求解帧，支持旋转视角、逐帧对比与轮廓叠加。全卷评测可按[冻结基线](reliability/README.md)复现。
+
+体验真实的摆缸飞轮、球头支架和多自由度驱动，打开 `local-data/fusion360/lab/stage-6.html`。
+体验参数化空间闭环与多分支追踪，打开 `local-data/fusion360/lab/stage-5.html`。
 第五阶段使用原创参数化参考装配，可以[独立构建](#第五阶段空间闭环)，无需下载 Gallery。
 前四阶段使用 Gallery 原始 OBJ 网格，入口为同目录的 `index.html` 或 `stage-1.html`
 至 `stage-4.html`。Gallery 数据集和派生页面仅供非商业研究，
@@ -16,6 +21,7 @@
 | 3 · 增量求解 | 活塞曲轴 `55627_971fde61`、夹爪 `56366_f2495266`、独立辊轴 `54660_4b18a395` | 橙色代表本次参与更新的实例。切换曲轴支承与活塞销，比较更新范围。夹爪可分别驱动左右两组闭环 |
 | 4 · 闭环复测 | 脚踏翻盖 `56433_67c97ec6`、双臂连杆 `56344_3a89f085`、活塞曲轴、夹爪、四杆 | 对照直接增量和连续保护。切换 14 个驱动，用“5 帧往返”和“反向往返”观察停步或回程误差。播放过程使用 WASM 返回的实际姿态 |
 | 5 · 空间闭环 | 十字轴万向节、球面摇杆、异面轴四杆、双环联动、窄区间复测 | 同一输入角下切换或叠加装配分支，检查整转、往返和跨越不可达区的停步 |
+| 6 · 多轴驱动 | 摆缸与飞轮、VIVE 球头支架、平面转盘、双螺钉支架、六柱安装板 | 分别驱动转角、轴移、面内位移与球副扭转角，复核锁定、止点和分支 |
 
 第二阶段的半速模式是人工更改的传动比，齿面几何没有改动。第三阶段的辊轮没有补传动，
 保留原始转动副。活塞样本中未与实例关联的根级网格没有参与绘制或求解。没有为欠约束
@@ -106,6 +112,118 @@ python scripts/fusion360/test_spatial_lab.py
 随机测试在每段行程上独立取 251 个采样点。发现负间隙能说明存在不可达位置，
 所有采样点均可达也无法证明整段连续可达。上述数字只统计合成机构，不计入 Gallery 通过率。
 
+## 第六阶段多自由度驱动
+
+第六阶段使用第 04 卷的原始 OBJ。滑块输入交给本机 WASM 的 `MotionSession`，
+绘制每个接受子步的零件位姿。界面用度和 mm，CLI 输入用 rad 和 cm。
+点击关节的一个坐标才施加目标，在树上切换时保留其他已施加的目标。
+“重置装配”重新编译会话，释放驱动。滑块的显示范围是演示范围。
+
+| 装配 | 建议复测 |
+|---|---|
+| `61004_4d478625` | 选择 `Rev1`，切换正负装配分支，分别整转。改用 `Rev6`，先到 22° 再尝试 35°。二者之间有奇异边界，后一个请求应原位停止。试验 `Cyl5.rotation` 和 `Cyl8.slide`，另两个坐标在该闭环中锁定 |
+| `62355_3e810bc9` | 依次调节球副三个轴的扭转，观察剩余自由度由 3 减到 0，球心保持重合 |
+| `57157_92f889bf` | 移动平面转盘的 U、V 并绕法向旋转，检查面内位置和角度 |
+| `55247_13a4b5ed`、`57874_65a5dd8b` | 逐个调节螺钉的滑移和转角。源装配给出圆柱副，没有额外添加螺纹传动 |
+
+两转轴平行且恰好一条圆柱轴平行的 RCCR 回路支持整个输入区间预检。
+手动选支使用转动副，改用圆柱副时从初始装配继续。锁定坐标返回 `locked_coordinate`，
+奇异边界返回 `singular`。另一分支可能使活塞脱离缸体，当前没有接触、碰撞或动力学检查。
+详见 [ADR 0012](../../docs/adr/0012-assembly-coordinate-drives.md)。
+
+生成页面后，可用下面的命令复测同一装配。每条命令独立启动会话。
+
+```sh
+target/release/ansatz-cli track --trace --drive 5.rotation=6.283185307179586 < local-data/fusion360/lab/inputs/coordinate-rccr.json
+target/release/ansatz-cli track --drive 8.slide=1 --drive 8.slide=0 < local-data/fusion360/lab/inputs/coordinate-rccr.json
+target/release/ansatz-cli incremental --drive 1.u=0.1 --drive 1.rotation=0.2 < local-data/fusion360/lab/inputs/coordinate-plane.json
+```
+
+在 WASM 中使用 `coordinateValue(id, name)` 和 `driveCoordinate(id, name, target)`。
+`MotionSession.driveCoordinateTrace` 另返回逐步位姿。和其他会话方法一样，先检查 `ok`，
+再读取 `result`。已施加的目标及实测值保存在增量报告的 `coordinates` 数组中。
+
+## 下载并核验全部装配卷
+
+[官方 Assembly a1.0.0 下载索引](https://github.com/AutodeskAILab/Fusion360GalleryDataset/tree/master/tools/assembly_download)
+包含 00 至 10 共 11 卷。默认目录为 `local-data/fusion360/gallery`，下载器重用已校验的本地卷，
+按分块续传，检查 S3 长度和分段 ETag，并记录完整文件 SHA-256。请勿同时向同一分卷写入。
+带 `--extract-to` 时需要 7-Zip，会测试整个归档并解出每个装配的 `assembly.json`，
+核对元数据 CRC，按装配 ID 去重，记录缺卷、重复和关节类型。网格保留在原始压缩包。
+
+```sh
+python scripts/fusion360/download_assembly.py --extract-to local-data/fusion360/volumes
+python scripts/fusion360/download_assembly.py --status
+```
+
+`volumes/inventory.json` 仅统计完成校验的卷。全库清点与下面的固定第 04 卷求解基准分别记录。
+缺少显式关节的装配交由外部装配基座模型理解，Ansatz 只处理明确给出的几何约束。
+
+安装 NumPy 并构建 release CLI 后，使用以下命令对已校验卷做默认驱动检查。
+
+```sh
+python scripts/fusion360/bench_volumes.py
+```
+
+可在命令末尾指定卷号，例如 `8 9 10`。结果在 `local-data/fusion360/volume-checks/`。
+`summary.json` 只汇总同一求解器和对应原卷哈希的结果。每个活动装配选一个默认输入，
+单方向短往返，保留每次原始结果。与第 04 卷全坐标回归相比，这里不以反向运动替代默认输入。
+
+- `unmapped_limits` 表示源数据启用了尚未映射的多轴或销槽行程限制，暂停该装配的运动评测。
+- `initial_limit` 表示按当前参考和零位换算，初始位置在限位外。应先复核坐标基准。
+- `range_unresolved` 表示默认驱动未找到足够的合法试验行程，例如上下限都为零。
+- `blocked_limit` 和 `blocked_geometry` 代表有独立证据的停步。多个从动关节可同时触限，
+  对照试验会依次移除发生拦截的限位，要求原始位姿复算的越界关节集合完全一致。
+- `mapping_error`、`motion_error`、`timeout`、`unverified_stop` 等保留为待排查记录。
+
+### 2026-12-16 全卷检查
+
+11 卷共 20,226,501,350 字节。完整 7z 测试、分段 ETag 和元数据 CRC 均通过。
+共有 8,251 个不同装配 ID，6,567 个无显式关节，521 个只有刚接，1,163 个含活动关节。
+按一次默认输入检查，1,072 个完成短往返，占活动装配的 92.2%。该口径包含第 04 卷，
+每个装配只选一个输入，不能用于推断其他坐标或整段行程的成功率。
+
+| 其余 91 个装配 | 数量 | 复核方向 |
+|---|---:|---|
+| 关节限位未映射 | 51 | 圆柱副、球副或销槽副的分量限位及零位 |
+| 初始位置超出映射限位 | 10 | 复核参考方向、初始相位和导出坐标 |
+| 默认输入未找到可测行程 | 5 | 检查零行程和其他可动输入 |
+| 关节端点缺失 | 1 | 第 00 卷 `21941_1a683ec2` 的 Slider16 两端都缺少实例引用 |
+| 回程漂移 | 15 | 检查剩余自由度、分支延续和回零策略 |
+| 未经独立证实的停止 | 6 | 5 个未收敛和 1 个缺少独立证据的奇异标记 |
+| 被动限位已证实 | 3 | 包括第 10 卷 `144534_3b4fdb09` 的 Rev12 和 Rev15 同时触限 |
+
+每项未完成记录保存在 `volume-checks/summary.json` 的 `exceptions`，对应的逐卷结果保留驱动、
+映射警告和原始元数据摘要。第 04 卷已用于开发，其余卷的抽查也用于改进适配和评测，
+这批数据不作为独立盲测分数。
+
+### 圆柱副限位复测
+
+11 卷有 42 个装配启用了圆柱副限位。适配器从两个安装帧的轴向间距扣除安装偏移，
+从横轴夹角扣除安装角，再根据原始上下限确定唯一圈数。若两端轴向相反，滑移和转角
+都要反向。34 个装配具备转换证据，共有 60 个受限圆柱副，包含 57 个滑移分量和
+25 个转角分量。另 8 个装配保留在 `unresolvedAssemblies`，禁止按无界运动送入跟踪器。
+转换基于导出的几何数据，尚未在 Fusion 宿主中逐件确认。
+
+在仓库根目录构建 release CLI 并核验全部装配卷后，分别执行两套复测。
+
+```sh
+python scripts/fusion360/bench_cylinder_limits.py --suite bounds
+python scripts/fusion360/bench_cylinder_limits.py --suite short
+```
+
+- `bounds` 检查受限分量的两侧。非零端点要到达并回零，越界请求要停在对应端点，
+  单侧无界时向无界方向做短行程。共 218 次，其中 151 次请求越界。
+- `short` 遍历这 34 个装配的全部 393 个候选坐标，正反向分别启动新会话，共 786 次。
+- 主动拦截必须匹配关节 ID、坐标和实测端点。被动圆柱副拦截须从最后合法位姿重放，
+  临时解除所报分量的限位，按原方向试走最多 0.0001 cm 或 0.001°，必要时再试半步。
+  独立检查器由位姿复算原始坐标越界、几何误差和自由度，要求实际越界集合与解除的
+  限位相符。无法证明的停步保留为 `unverified_stop`。
+
+结果写入 `local-data/fusion360/cylinder-bounds.json` 和 `cylinder-short.json`。
+出现未证停步、求解错误或越界请求未按预期拦截时，脚本在写出结果后返回非零退出码。
+这两套复测独立于第 04 卷原有门槛。
+
 ## 从第 04 卷复现
 
 需要 Python 3.10+、NumPy、Node.js 20+、Rust、wasm-pack，以及
@@ -125,14 +243,19 @@ python scripts/fusion360/bench.py --timeout 35
 python scripts/fusion360/bench_incremental.py
 python scripts/fusion360/bench_incremental.py --cycles
 python scripts/fusion360/bench_tracking.py
+python scripts/fusion360/bench_drives.py
+python scripts/fusion360/bench_coordinates.py
+python scripts/fusion360/check_p0.py
 python scripts/fusion360/lab.py
 node scripts/fusion360/lab_parity.mjs
-cargo test --release -p ansatz-core --test motion --test incremental --test tracking -- --include-ignored
+node scripts/fusion360/coordinate_parity.mjs
+cargo test --release -p ansatz-core --test motion --test incremental --test tracking --test spatial --test coordinates --test cylindrical_loop -- --include-ignored
+python scripts/fusion360/test_coordinate_lab.py
 python scripts/fusion360/test_lab.py
 ```
 
-最后一步需要 Chrome，检查 13 个场景的播放、切换、极值驱动、归零、评测筛选和窄屏布局。
-四批评测应使用同一份 CLI，生成器会检查其哈希。脚本会重新生成本地同名评测与页面，
+浏览器测试需要 Chrome，检查播放、切换、极值驱动、归零、评测筛选和窄屏布局。
+各批评测应使用同一份 CLI，生成器和回归脚本会检查其哈希。脚本会重新生成本地同名评测与页面，
 原始压缩包不变。所有模型和报告在 Git 忽略的 `local-data/fusion360/`。
 
 ## 指标口径与开发版结果
@@ -149,10 +272,10 @@ python scripts/fusion360/test_lab.py
 与零驱动姿态的自由度。检查器和内核共享输入映射，因此结果只说明映射后的运动学，
 不能证明已完全还原 Fusion 的装配语义。导入成功与运动通过分开统计。
 
-| 报告 | 2026-12-15 结果 | 统计单位 |
+| 报告 | 2026-12-16 结果 | 统计单位 |
 |---|---|---|
-| `bench/summary.json` | 初始姿态与自由度 100/100，通过 83/96，12 个漂移，1 个限位标记 | 每个装配选一个可驱动的关节，4 个无合适驱动 |
-| `bench/incremental.json` | 95/96 通过，1 个限位标记，62 个装配发生分量复用 | 相同目标，检查展开后的刚接和未更新刚体 |
+| `bench/summary.json` | 初始姿态与自由度 100/100，通过 83/96，12 个漂移，1 个限位标记 | 旧单帧模型只选转动副或移动副，另 4 个由会话接口覆盖 |
+| `bench/incremental.json` | 99/100 通过，1 个限位标记，64 个装配发生分量复用 | 每个装配选择一个坐标，检查展开后的刚接和未更新刚体 |
 | `bench/loops.json` | 6 个装配 35 次直接增量测试，完成 27 次，限位标记 5 次，未收敛 2 次，大步警告 1 次 | 对存在替代路径的每个可驱动关节单独建会话 |
 | `bench/tracked.json` | 同方向完成 27 次，被动限位拦截 5 次，几何拦截 3 次。8 次反向对照均完成 | 每个接受的子步都复核，受阻另列，反向测试从零位重新编译 |
 
@@ -160,6 +283,30 @@ python scripts/fusion360/test_lab.py
 几何检查阈值为 1e−7 cm 或 rad，回程漂移阈值为 1e−5 cm 或 rad，单步任一刚体转动
 超过 30° 会报警。大步警告未必是换支。普通路径计时包含每帧启动 CLI，增量路径计时
 包含一次启动、编译及五帧，不能用这两组耗时直接计算加速比。
+
+### 全关节回归
+
+原有 500 个标量驱动包含 385 个转动副和 115 个移动副，计入两个销槽副分解出的坐标。
+新增 167 个候选坐标来自 40 个圆柱副、18 个平面副和 11 个球副。每个坐标分别从初始位姿试验。
+启用限位的方向测试到映射端点。零位已在主动限位时另做越界请求。无界方向采用有限探测，
+最大 360° 或 10 cm。多自由度关节在本卷未启用限位。角度通过整转测试不能推导出无限行程。
+
+| 试验 | 完成往返 | 主动限位 | 被动限位 | 几何拦截 | 闭环锁定 |
+|---|---:|---:|---:|---:|---:|
+| 原有 500 个坐标，5° 或 1 mm | 492 | 0 | 5 | 3 | 0 |
+| 原有 500 个坐标，90° 或 1 cm | 486 | 0 | 5 | 9 | 0 |
+| 原有 500 个坐标，双向端点或有限探测 | 898 | 68 | 6 | 28 | 0 |
+| 新增 167 个坐标，双向短行程 | 330 | 0 | 0 | 0 | 4 |
+| 新增 167 个坐标，双向有限探测 | 328 | 0 | 0 | 2 | 4 |
+
+原有坐标的短行程和长行程另有 8 次、14 次受阻后的反向对照。两组共 2,690 条请求，
+其中 2,543 条完成往返，147 条按证据分类停止。所有 100 个活动装配都至少完成一条短往返。
+例如 `56433_67c97ec6` 的默认正向触及从动 `Rev24` 限位，反向完成。正反向独立记录。
+
+[check_p0.py](check_p0.py) 复核 100 个默认驱动、映射和 CLI 哈希、测试范围、方向与逐项结局摘要。
+结果写入 `bench/p0.json`，明细见 `drives.json`、`coordinates.json`。遇到未收敛、无证据停步、
+回程漂移或缺记录时返回非零状态。核对变化后才能更新 [结局摘要](p0.sha256)。
+CI 使用合成装配和模拟下载，不分发 Gallery 文件。
 
 ### 第四阶段复测
 

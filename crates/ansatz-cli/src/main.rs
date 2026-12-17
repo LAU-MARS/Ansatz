@@ -14,7 +14,7 @@
 //! 消费方仍应读取 stdout 的诊断；后者是输入或环境问题。
 
 use ansatz_core::{
-    incremental::{AssemblyInput, CompiledAssembly, IncrementalReport},
+    incremental::{AssemblyInput, CompiledAssembly, Coordinate, IncrementalReport},
     motion::{advance, MotionReport, MotionRequest},
     tracking::{MotionSession, TrackedPath, TrackedReport, TrackingInput},
 };
@@ -39,15 +39,18 @@ enum Command {
     Solve,
     /// 从 stdin 读取 MotionRequest，沿连续路径推进一个关节
     Advance,
-    /// 编译装配，按顺序执行零到多个 --drive ID=TARGET 并逐行输出报告
+    /// 编译装配，按顺序执行零到多个 --drive ID[.COORDINATE]=TARGET 并逐行输出报告
     Incremental {
         #[arg(long, value_parser = parse_drive)]
-        drive: Vec<(u32, f64)>,
+        drive: Vec<DriveArg>,
     },
     /// 连续增量驱动。每个目标一行，首次受阻时返回最后合法姿态并退出 1
     Track {
-        #[arg(long, required = true, value_parser = parse_drive)]
-        drive: Vec<(u32, f64)>,
+        #[arg(long, required_unless_present = "snapshot", value_parser = parse_drive)]
+        drive: Vec<DriveArg>,
+        /// Compile, repair and verify travel without setting a drive.
+        #[arg(long, conflicts_with_all=["drive","trace","branches"])]
+        snapshot: bool,
         /// 输出每个目标的所有已接受子步及最终报告
         #[arg(long)]
         trace: bool,
@@ -86,6 +89,7 @@ fn main() {
         Command::Incremental { drive } => cmd_incremental(&drive),
         Command::Track {
             drive,
+            snapshot: _,
             trace,
             branches,
         } => cmd_track(&drive, trace, branches.as_deref()),
@@ -94,10 +98,22 @@ fn main() {
     std::process::exit(code);
 }
 
-fn parse_drive(value: &str) -> Result<(u32, f64), String> {
-    let (id, target) = value.split_once('=').ok_or("expected ID=TARGET")?;
+type DriveArg = (u32, Option<Coordinate>, f64);
+
+fn parse_drive(value: &str) -> Result<DriveArg, String> {
+    let (id, target) = value
+        .split_once('=')
+        .ok_or("expected ID[.COORDINATE]=TARGET")?;
+    let (id, channel) = if let Some((id, name)) = id.split_once('.') {
+        let axis = serde_json::from_value::<Coordinate>(serde_json::Value::String(name.into()))
+            .map_err(|e| e.to_string())?;
+        (id, Some(axis))
+    } else {
+        (id, None)
+    };
     Ok((
         id.parse().map_err(|_| "invalid joint id")?,
+        channel,
         target.parse().map_err(|_| "invalid target")?,
     ))
 }
@@ -131,7 +147,7 @@ fn cmd_advance() -> i32 {
     }
 }
 
-fn cmd_incremental(drives: &[(u32, f64)]) -> i32 {
+fn cmd_incremental(drives: &[DriveArg]) -> i32 {
     let input = match request::<AssemblyInput>() {
         Ok(r) => r,
         Err(code) => return code,
@@ -144,8 +160,12 @@ fn cmd_incremental(drives: &[(u32, f64)]) -> i32 {
     if drives.is_empty() || initial.outcome != SolveOutcome::Converged {
         return emit(&initial, initial.outcome == SolveOutcome::Converged);
     }
-    for &(id, target) in drives {
-        let code = match session.drive(id, target) {
+    for &(id, channel, target) in drives {
+        let response = match channel {
+            None => session.drive(id, target),
+            Some(c) => session.drive_coordinate(id, c, target),
+        };
+        let code = match response {
             Ok(r) => emit(&r, r.outcome == SolveOutcome::Converged),
             Err(e) => tool_error(e.kind_name(), &e.human_message()),
         };
@@ -156,7 +176,7 @@ fn cmd_incremental(drives: &[(u32, f64)]) -> i32 {
     0
 }
 
-fn cmd_track(drives: &[(u32, f64)], trace: bool, branches: Option<&[i8]>) -> i32 {
+fn cmd_track(drives: &[DriveArg], trace: bool, branches: Option<&[i8]>) -> i32 {
     let input = match request::<TrackingInput>() {
         Ok(r) => r,
         Err(code) => return code,
@@ -165,18 +185,27 @@ fn cmd_track(drives: &[(u32, f64)], trace: bool, branches: Option<&[i8]>) -> i32
         Ok(s) => s,
         Err(e) => return tool_error(e.kind_name(), &e.human_message()),
     };
+    if drives.is_empty() {
+        return emit(&session.snapshot(), true);
+    }
     if let Some(signs) = branches {
         if let Err(e) = session.select_branches(drives[0].0, signs) {
             return tool_error(e.kind_name(), &e.human_message());
         }
     }
-    for &(id, target) in drives {
+    for &(id, channel, target) in drives {
         let code = if trace {
-            session
-                .drive_traced(id, target)
-                .map(|p| emit(&p, p.result.reached))
+            match channel {
+                None => session.drive_traced(id, target),
+                Some(c) => session.drive_coordinate_traced(id, c, target),
+            }
+            .map(|p| emit(&p, p.result.reached))
         } else {
-            session.drive(id, target).map(|r| emit(&r, r.reached))
+            match channel {
+                None => session.drive(id, target),
+                Some(c) => session.drive_coordinate(id, c, target),
+            }
+            .map(|r| emit(&r, r.reached))
         };
         match code {
             Ok(0) => {}

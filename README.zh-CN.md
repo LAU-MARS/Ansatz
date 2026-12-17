@@ -43,8 +43,18 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
 ### 三维装配交互实验（开发版）
 
 连续驱动装配可使用 Rust 或 WASM 的 `MotionSession`（CLI `track`）。会话保留增量
-缓存与连续相位，检查每个接受子步的主被动行程，并保护包含驱动的平面四杆、共点轴球面四杆和异面轴双球铰连杆（RSSR）。
+缓存与连续相位，检查每个接受子步的主被动行程，并保护包含驱动的平面四杆、共点轴球面四杆、异面轴双球铰连杆（RSSR），以及两转轴平行且恰好一个圆柱轴与转轴平行的 RCCR 闭环。
 受阻时返回最后合法位姿、停止原因及 `reached=false`。
+
+开发版的 `track --snapshot` 能在初始几何修复时考虑限位。圆柱副限位分别指定
+`slide` 或 `rotation`。反向运动可用已接受的姿态重新求解，停步时可报告局部秩及替代驱动。
+详见[闭环可靠性决策](docs/adr/0013-loop-reliability.md)、[全卷回归方法](scripts/fusion360/reliability/README.md)
+和[四个三维对照装配](scripts/fusion360/reliability_lab.md)。
+
+开发版的 `incremental` 和 `track` 支持逐坐标驱动。圆柱副可用
+`--drive 5.slide=1 --drive 5.rotation=0.5` 先设轴移再设转角，两项目标同时保持。
+平面副支持 `u`、`v`、`rotation`，球副支持 `rx`、`ry`、`rz` 扭转角。
+详见[坐标定义](docs/adr/0012-assembly-coordinate-drives.md)和[第六阶段交互装配](scripts/fusion360/README.md#第六阶段多自由度驱动)。
 
 [空间闭环实验室](scripts/fusion360/README.md#第五阶段空间闭环) 新增 5 个独立参数化场景。
 双环共用一根输入轴，可对照四种装配。首次驱动前调用 `select_branches`（WASM

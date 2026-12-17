@@ -308,6 +308,60 @@ fn paired_arms_retrace_with_a_free_elbow_and_allow_a_second_drive() {
     assert!((next.joints[2].value - offset).abs() < 1e-8);
 }
 
+#[test]
+fn two_passive_axes_survive_reordering_and_a_later_user_drive() {
+    use ansatz_core::incremental::Coordinate;
+    // Each path has the same pin and a cylindrical elbow. After setting
+    // the crank both slide and roll remain independent. The first nine
+    // candidate pins cannot constrain either one.
+    let cylinders = |id, a| {
+        let mut c = joint(id, a, 4, 1., 0.);
+        c["kind"]["type"] = json!("cylindrical");
+        c
+    };
+    let mut elbow = body(4, 2.);
+    elbow["geometry"]["pose"]["rotation"]["vector"][2] = json!(0.23);
+    elbow["geometry"]["pose"]["translation"]["z"] = json!(-0.7);
+    let mut constraints = vec![ground(1), joint(10, 1, 2, 0., -1.)];
+    constraints.extend((11..=19).map(|i| joint(i, 1, 3, 0., -1.)));
+    constraints.extend([cylinders(20, 2), cylinders(21, 3)]);
+    for reversed in [false, true] {
+        if reversed {
+            constraints.reverse();
+        }
+        let input = assembly(
+            vec![body(1, 0.), body(2, 1.), body(3, 1.), elbow.clone()],
+            constraints.clone(),
+            &[],
+        );
+        let mut cache = CompiledAssembly::compile(input).unwrap();
+        assert_eq!(cache.snapshot().dof_remaining, 3);
+        for theta in [0.1, 0.16, 0.04, 0., -0.08, 0.] {
+            let r = cache.drive(10, theta).unwrap();
+            assert_eq!(r.outcome, SolveOutcome::Converged);
+            assert_eq!(r.dof_remaining, 2);
+            assert!(r.coordinates.is_empty());
+            assert!((cache.coordinate_value(20, Coordinate::Slide).unwrap() + 0.7).abs() < 1e-8);
+            assert!(
+                (cache.coordinate_value(21, Coordinate::Rotation).unwrap() - 0.23).abs() < 1e-8
+            );
+        }
+        let r = cache.drive_coordinate(20, Coordinate::Slide, 0.5).unwrap();
+        assert_eq!((r.dof_remaining, r.coordinates.len()), (1, 1));
+        let r = cache.drive(10, 0.17).unwrap();
+        assert_eq!(r.outcome, SolveOutcome::Converged);
+        assert!((position(r.entities[3])[2] - 0.5).abs() < 1e-8);
+        assert!((cache.coordinate_value(21, Coordinate::Rotation).unwrap() - 0.23).abs() < 1e-8);
+        assert_eq!(
+            cache
+                .drive_coordinate(21, Coordinate::Rotation, -0.1)
+                .unwrap()
+                .dof_remaining,
+            0
+        );
+    }
+}
+
 /// Optional integration check. Generate the local benchmark mappings first.
 #[test]
 #[ignore = "requires local Fusion 360 Gallery benchmark inputs"]

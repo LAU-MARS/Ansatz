@@ -88,6 +88,8 @@ def evaluate(cli, timeout, scene, case, frames):
     case["initialChecked"] = True
     if case["dof"] != case["expectedDof"]:
         return "initial_dof"
+    if any(j.get("unmappedLimits") for j in scene["joints"]):
+        return "unmapped_limits"
     driver = scene["driver"]
     if driver is None:
         return "no_driver"

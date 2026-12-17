@@ -202,6 +202,8 @@ def save_inputs(examples):
 
 
 def main():
+    import coordinate_lab
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extract", action="store_true", help="extract Gallery geometry and metadata")
     parser.add_argument("--seven-zip", type=Path)
@@ -234,6 +236,9 @@ def main():
         if c["id"] != inc["id"]:
             raise ValueError("Mismatched benchmark sample sets")
         c["incremental"] = inc["status"]
+        if inc.get("coordinate"):
+            c["drivenDof"] = inc["drivenDof"]
+    coordinate_scenes = {s["id"]: s["key"] for s in coordinate_lab.examples()}
     cycle_tests = []
     for c, t in zip(loops["cases"], tracked["cases"], strict=True):
         if (c["id"], c["driver"]) != (t["id"], t["driver"]):
@@ -244,13 +249,14 @@ def main():
         cycle_tests.append(item)
     payload = dict(examples=examples, counts=summary["counts"], timings=summary.get("timingMs"),
                    cases=summary["cases"], inc=incremental["counts"], loops=loops["counts"],
-                   cycleTests=cycle_tests, tracking=tracked["counts"])
+                   cycleTests=cycle_tests, tracking=tracked["counts"], coordinateScenes=coordinate_scenes)
     build_page(args.pkg.resolve(), payload, OUT / "index.html", entry="lab")
     for n, target in enumerate(["lock", "bar", "engine", "loop-pedal"], start=1):
         (OUT / f"stage-{n}.html").write_text(
             f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=index.html#{target}">'
             f'<a href="index.html#{target}">打开第 {n} 阶段</a>', encoding="utf-8")
     print(OUT / "index.html")
+    print(coordinate_lab.build(args.pkg, OUT, include_spatial=True))
     print(spatial_lab.build(args.pkg, OUT))
 
 

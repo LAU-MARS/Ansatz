@@ -18,13 +18,16 @@ from collections import Counter
 import numpy as np
 
 from bench import DATA, DRIFT_TOL, GEOMETRY_TOL, JUMP_DEG, ROOT, percentiles, save, stroke
-from bench_check import Checker, angle, distance, poses
+from bench_check import angular_coordinate, Checker, angle, distance, poses
 
 
 def invoke(cli, timeout, scene, targets):
     args = [cli, "incremental"]
+    key = str(scene["driver"])
+    if scene.get("channel"):
+        key += "." + scene["channel"]
     for value in targets:
-        args.extend(["--drive", f"{scene['driver']}={value:.17g}"])
+        args.extend(["--drive", f"{key}={value:.17g}"])
     payload = json.dumps(dict(model=scene["rawModel"], welds=scene["welds"]), allow_nan=False).encode()
     start = time.perf_counter()
     proc = subprocess.run(args, input=payload, capture_output=True, timeout=timeout)
@@ -87,13 +90,24 @@ def evaluate(cli, timeout, scene, case):
     if case["dof"] != case["expectedDof"]:
         return "initial_dof"
     case["initialChecked"] = True
+    if any(j.get("unmappedLimits") for j in scene["joints"]):
+        return "unmapped_limits"
     driver = scene["driver"]
+    channel = None
     if driver is None:
-        return "no_driver"
-    targets = stroke(next(j for j in scene["joints"] if j["id"] == driver))
+        if not scene.get("coordinateDriver"):
+            return "no_driver"
+        driver = scene["coordinateDriver"]["id"]
+        channel = scene["coordinateDriver"]["coordinate"]
+        case.update(driver=driver, coordinate=channel)
+        scene = dict(scene, driver=driver, channel=channel)
+        amount = math.radians(5) if angular_coordinate(channel) else .1
+        targets = [0., amount / 2, amount, amount / 2, 0.]
+    else:
+        targets = stroke(next(j for j in scene["joints"] if j["id"] == driver))
     if targets is None:
         return "range_unresolved"
-    case.update(attempted=True, expectedDrivenDof=checker.mobility(driver))
+    case.update(attempted=True, expectedDrivenDof=checker.mobility(driver, channel))
     reports, elapsed = invoke(cli, timeout, scene, targets)
     case["sessionMs"] = elapsed
     previous = initial
@@ -108,7 +122,7 @@ def evaluate(cli, timeout, scene, case):
         stats = report["stats"]
         current = poses(report["entities"])
         weld = check_members(checker.start, raw, scene["welds"], current, stats, previous)
-        position, turn, hits = checker.verify({i: current[i] for i in checker.start}, driver, target)
+        position, turn, hits = checker.verify({i: current[i] for i in checker.start}, driver, target, channel)
         delta, rotation = distance(previous, current)
         frame = dict(target=target, dof=report["dof_remaining"], limits=hits, weldError=weld,
                      errorCm=position, errorRad=turn, stepCm=float(delta), stepDeg=math.degrees(rotation),
@@ -221,7 +235,7 @@ def main():
     counts = totals(cases)
     sessions = [c["sessionMs"] for c in cases if len(c["frames"]) == 5]
     name = "loops.json" if args.cycles else "incremental.json"
-    scope = "Same mapped snapshot assumptions, driver and targets as bench.py."
+    scope = "Same short stroke as bench.py, falling back to one named coordinate when needed."
     if args.cycles:
         scope = "One session per candidate cycle drive, collapsed parallel edges ignored."
         counts["cycleDrives"] = counts.pop("active")

@@ -3,11 +3,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { initSync, solve, advance, AssemblySession, MotionSession, version } from 'ansatz';
 
 const $ = id => document.getElementById(id);
-const {examples, counts, cases, timings, inc, loops, cycleTests, tracking} = JSON.parse($('scenes').textContent);
+const {examples, counts, cases, timings, inc, loops, cycleTests, tracking, coordinateScenes} = JSON.parse($('scenes').textContent);
 for (const e of examples) if (e.sharedParts) e.parts = examples.find(s=>s.key===e.sharedParts).parts;
 const rad = Math.PI / 180;
 const status = {passed:'通过',return_drift:'回程漂移',limit_exceeded:'超出限位',
-  range_unresolved:'行程待核对',no_driver:'无适用驱动',jump_flag:'大步转动',drive_not_converged:'未收敛',
+  range_unresolved:'行程待核对',no_driver:'仅会话驱动',jump_flag:'大步转动',drive_not_converged:'未收敛',
   sweep:'路径不可达',blocked_geometry:'几何拦截',blocked_limit:'限位拦截'};
 const reasons = {joint_limit:'触及限位',singular:'奇异位形保护',branch_change:'装配分支变化',
   step_too_large:'单步转角过大',budget:'达到计算上限',not_converged:'未收敛'};
@@ -519,6 +519,9 @@ function fillTable() {
     if (scene) button(td,c.id,()=>{
       $('cases').close();
       navigate(loop ? scene.key+'/'+c.driver : scene.key);
+    });
+    else if (!loop && coordinateScenes[c.id]) button(td,c.id,()=>{
+      location.href='stage-6.html#'+coordinateScenes[c.id];
     });
     else td.textContent=c.id;
     const drift = (cm,deg) => cm==null || deg==null ? '–' : (10*cm).toExponential(2)+' / '+deg.toExponential(2);

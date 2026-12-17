@@ -253,7 +253,9 @@ Windows 候选路径按构建产物使用 `.exe` 后缀。产品数学统一使�
 
 ```mermaid
 flowchart LR
-    CAD[Gallery 几何与关节] --> MAP[Python 适配与坐标换算]
+    CAD[Gallery 几何与显式关节] --> MAP[Python 适配与坐标换算]
+    X[缺少关节的装配] -.->|外部推断| FM[装配基座模型]
+    FM -.->|经确认的显式约束| MAP
     MAP --> M[单帧模型]
     M --> A[advance 输入位姿和相位]
     A --> B[限位与平面四杆行程检查]
@@ -270,7 +272,9 @@ flowchart LR
     S -->|复用未变部分| E
     E -->|直接增量| R
     S --> P[MotionSession 连续相位与主被动行程]
-    P --> H[平面四杆、球面四杆、RSSR 的输入区间检查]
+    P --> H[平面四杆、球面四杆、RSSR、RCCR 的输入区间检查]
+    P --> F[逐坐标目标与球副奇异区间检查]
+    F --> H
     P -->|首次选解| I[按四元关节 ID 组选择分支]
     I --> N[固定机架与独立输出的解析初值]
     H -->|可预测| N
@@ -291,12 +295,42 @@ flowchart LR
 状态回灌、缓存边界与失败语义见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)
 和 [ADR 0010](adr/0010-tracked-assembly-motion.md)。`solve` 仍采用单帧模型和密集矩阵。
 
-[spatial.rs](../crates/ansatz-core/src/spatial.rs) 从刚接合并后的图中识别包含主动转动副的四边回路。
+[spatial.rs](../crates/ansatz-core/src/spatial.rs) 从刚接合并后的图中识别包含主动转动副或圆柱副的四边回路。
 初始装配确定拓扑和类型，当前位姿确定分支及其余量。
 [球面四杆](../crates/ansatz-core/src/spherical.rs) 在单位球上求两个小圆的交点，
 [RSSR](../crates/ansatz-core/src/spatial/rssr.rs) 在输出圆上求定长连杆的两个闭合位置。
 解析结果只用于构造试探位姿，全装配仍需收敛并通过分支及限位检查。
 手动选解只发生在新会话，连续驱动的步长检查从选解完成后开始。详见 [ADR 0011](adr/0011-spatial-assembly-branches.md)。
+
+[coordinate.rs](../crates/ansatz-core/src/assembly/coordinate.rs) 按指定坐标向局部雅可比增加驱动行。
+[RCCR](../crates/ansatz-core/src/spatial/rccr.rs) 将平行转轴的混合闭环投影到横截面，按所驱动的坐标
+检查整个目标区间。树上预测和闭环预测均需经原始关节方程复核。
+候选配合由外部装配基座模型提出，图分解只使用显式约束。适用条件见 [ADR 0012](adr/0012-assembly-coordinate-drives.md)。
+
+### 闭环回程与限位修复
+
+```mermaid
+flowchart LR
+    I[显式关节与刚接] --> C[编译与初始几何求解]
+    C --> A{几何修复后越限}
+    A -->|是| L[从输入位姿临时激活边界]
+    L --> V[移除临时行并复核几何与限位]
+    A -->|否| S[可行会话]
+    V -->|通过| S
+    V -->|失败| X[拒绝初始输入]
+    S --> G[轴向不变量与闭环可达区间]
+    G -->|允许试算| P[回程初值或闭环被动坐标]
+    P --> R[求解真实约束与驱动并复算秩]
+    R --> T{分支、相位、限位与步长}
+    T -->|合格| U[提交姿态与历史]
+    T -->|不合格| B[回滚和有界重试]
+    B --> P
+    G -->|拒止| D[最后合法帧与证据]
+    B -->|停止| D
+```
+
+图中临时约束只影响选解。原模型的自由度、计入等值限位的自由度和停步处局部秩分别报告。
+详见 [ADR 0013](adr/0013-loop-reliability.md)。
 
 ## 7. 已知缺口与未来职责
 

@@ -1,9 +1,11 @@
 //! Four-edge circuits in the welded assembly graph. A choice of side is
 //! relative to the ordered constraints, not to the camera or the world axes.
+mod rccr;
 mod rssr;
+mod slider;
 
 use crate::{
-    incremental::CompiledAssembly,
+    incremental::{CompiledAssembly, Coordinate},
     motion::{FourBar, Hinge},
     so3::v3,
     spherical::SphericalFourBar,
@@ -14,6 +16,7 @@ use alloc::{
     collections::{BTreeMap, BTreeSet},
     vec::Vec,
 };
+use rccr::Rccr;
 use rssr::{carry, pose, Ball, Rssr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +27,8 @@ pub enum BranchKind {
     Spherical4R,
     #[cfg_attr(feature = "serde", serde(rename = "rssr"))]
     Rssr,
+    #[cfg_attr(feature = "serde", serde(rename = "rccr"))]
+    Rccr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,17 +40,19 @@ pub enum BranchKind {
 )]
 pub struct BranchState {
     pub kind: BranchKind,
-    /// Drive, input-to-coupler, coupler-to-output, output-to-base IDs.
+    /// Joint IDs around the circuit, starting with the drive. For RCCR,
+    /// traverse first to the adjacent cylinder, including for a C drive.
     pub joints: [u32; 4],
     /// -1 or +1, zero at a singular configuration.
     pub side: i8,
-    /// Absolute sine of the oriented branch angle, between zero and one.
+    /// Normalized separation of the two roots, between zero and one.
     pub margin: f64,
 }
 
 #[derive(Clone, Copy)]
 enum Pin {
     Axis(Hinge),
+    Cylinder(Hinge),
     Point(Ball),
 }
 type Group = usize;
@@ -53,7 +60,9 @@ type Graph = BTreeMap<Group, BTreeMap<Group, Vec<(u32, Pin)>>>;
 
 #[derive(Default)]
 pub(crate) struct Linkages {
+    pub(crate) sliders: slider::Sliders,
     drives: BTreeMap<u32, (Group, Group, Hinge, Hinge)>,
+    cylinders: BTreeMap<u32, (Group, Group, Hinge, Hinge)>,
     neighbors: Graph,
     fixed: BTreeSet<Group>,
     // Indices of the representatives in the raw, expanded entity array.
@@ -63,6 +72,7 @@ pub(crate) struct Linkages {
 enum Shape {
     Spherical(SphericalFourBar),
     Rod(Rssr),
+    Cylinders(Rccr),
 }
 struct Circuit {
     ids: [u32; 4],
@@ -77,6 +87,7 @@ impl Circuit {
         let (kind, (side, margin)) = match &self.shape {
             Shape::Spherical(s) => (BranchKind::Spherical4R, s.state(entities, tol)),
             Shape::Rod(r) => (BranchKind::Rssr, r.state(entities, tol)),
+            Shape::Cylinders(r) => (BranchKind::Rccr, r.state(entities, tol)),
         };
         BranchState {
             kind,
@@ -91,11 +102,13 @@ impl Circuit {
 pub(crate) struct Rings {
     planar: Vec<FourBar>,
     spatial: Vec<Circuit>,
+    locked: bool,
 }
 
 impl Linkages {
     pub fn new(model: &Model, assembly: &CompiledAssembly) -> Self {
         let mut graph = Self::default();
+        let mut rails = Vec::new();
         let mut index = BTreeMap::new();
         for (i, e) in model.entities.iter().enumerate() {
             index.insert(e.id, i);
@@ -106,11 +119,30 @@ impl Linkages {
         }
         for c in &model.constraints {
             let (u, v, first, second) = match c.kind {
+                ConstraintKind::Prismatic { a, b, a_axis, .. } => {
+                    rails.push((
+                        c.id,
+                        assembly.group_of(a),
+                        assembly.group_of(b),
+                        Hinge {
+                            body: index[&a],
+                            axis: a_axis,
+                        },
+                    ));
+                    continue;
+                }
                 ConstraintKind::Fixed { a, .. } => {
                     graph.fixed.insert(assembly.group_of(a));
                     continue;
                 }
                 ConstraintKind::Revolute {
+                    a,
+                    b,
+                    a_axis,
+                    b_axis,
+                    ..
+                }
+                | ConstraintKind::Cylindrical {
                     a,
                     b,
                     a_axis,
@@ -129,8 +161,13 @@ impl Linkages {
                         body: index[&b],
                         axis: b_axis,
                     };
-                    graph.drives.insert(c.id, (u, v, first, second));
-                    (u, v, Pin::Axis(first), Pin::Axis(second))
+                    if matches!(c.kind, ConstraintKind::Revolute { .. }) {
+                        graph.drives.insert(c.id, (u, v, first, second));
+                        (u, v, Pin::Axis(first), Pin::Axis(second))
+                    } else {
+                        graph.cylinders.insert(c.id, (u, v, first, second));
+                        (u, v, Pin::Cylinder(first), Pin::Cylinder(second))
+                    }
                 }
                 ConstraintKind::Spherical {
                     a,
@@ -167,14 +204,30 @@ impl Linkages {
                     .push((c.id, pin));
             }
         }
+        graph.sliders = slider::Sliders::new(&graph, &rails);
         graph
     }
 
     /// Work in the instantaneous frame of the drive's first side. Prefer the
     /// fixed side when present, reversing the input angle if it is the b body.
     pub fn rings(&self, id: u32, entities: &[Entity], tol: f64) -> Option<Rings> {
+        self.coordinate_rings(id, None, entities, tol)
+    }
+
+    pub fn coordinate_rings(
+        &self,
+        id: u32,
+        channel: Option<Coordinate>,
+        entities: &[Entity],
+        tol: f64,
+    ) -> Option<Rings> {
         let mut rings = Rings::default();
-        let Some(&(u, v, first, second)) = self.drives.get(&id) else {
+        let drives = if channel.is_some() {
+            &self.cylinders
+        } else {
+            &self.drives
+        };
+        let Some(&(u, v, first, second)) = drives.get(&id) else {
             return Some(rings);
         };
         let (a, b, driver, sign) = if self.fixed.contains(&v) {
@@ -199,31 +252,52 @@ impl Linkages {
                     for &(if_, follower) in f {
                         for &(ib, pivot) in base {
                             remaining = remaining.checked_sub(1)?;
-                            // An RSSR has a unique direction around the loop
-                            // from the R drive through S,S,R, even if both
-                            // endpoints float and the drive was reversed.
-                            if let (Pin::Axis(base), Pin::Point(f), Pin::Point(e)) =
-                                (input, follower, pivot)
-                            {
-                                let opposite = if a == u { second } else { first };
-                                let link = Rssr {
-                                    driver: opposite,
-                                    e,
-                                    f,
-                                    base,
+                            if let Some(channel) = channel {
+                                // Start at the driven cylinder and walk toward
+                                // the other cylinder, then the two R pivots.
+                                let Pin::Axis(far) = follower else {
+                                    continue;
                                 };
-                                if link.nondegenerate(entities, tol) {
-                                    rings.spatial.push(Circuit {
-                                        ids: [id, ib, if_, ie],
-                                        groups: [b, a, d, c],
-                                        shape: Shape::Rod(link),
-                                        input: opposite,
-                                        sign: -sign,
-                                    });
+                                let (near, other, sign, ids, groups) = match (input, pivot) {
+                                    (Pin::Cylinder(other), Pin::Axis(near)) => {
+                                        (near, other, sign, [id, ie, if_, ib], [d, a, b, c])
+                                    }
+                                    (Pin::Axis(near), Pin::Cylinder(other)) => {
+                                        (near, other, -sign, [id, ib, if_, ie], [c, b, a, d])
+                                    }
+                                    _ => continue,
+                                };
+                                let Some(mut link) =
+                                    Rccr::detect([near, driver, other, far], entities, tol)
+                                else {
+                                    continue;
+                                };
+                                if !link.drive_cylinder(channel, entities) {
+                                    rings.locked = true;
+                                    continue;
                                 }
+                                rings.spatial.push(Circuit {
+                                    ids,
+                                    groups,
+                                    shape: Shape::Cylinders(link),
+                                    input: near,
+                                    sign,
+                                });
                                 continue;
                             }
-                            let Pin::Axis(pivot) = pivot else { continue };
+                            // RSSR and RCCR have a unique traversal from R
+                            // through the two intermediate joints to R, even
+                            // when both endpoints of the drive are floating.
+                            let (input, pivot, driver, sign, ids, groups) = match (input, pivot) {
+                                (_, Pin::Axis(p)) => {
+                                    (input, p, driver, sign, [id, ie, if_, ib], [a, b, c, d])
+                                }
+                                (Pin::Axis(p), _) => {
+                                    let opposite = if a == u { second } else { first };
+                                    (pivot, p, opposite, -sign, [id, ib, if_, ie], [b, a, d, c])
+                                }
+                                _ => continue,
+                            };
                             let shape = match (input, follower) {
                                 (Pin::Axis(p), Pin::Axis(q)) => {
                                     let hinges = [driver, p, q, pivot];
@@ -252,11 +326,19 @@ impl Linkages {
                                     }
                                     Shape::Rod(link)
                                 }
+                                (Pin::Cylinder(e), Pin::Cylinder(f)) => {
+                                    let Some(link) =
+                                        Rccr::detect([driver, e, f, pivot], entities, tol)
+                                    else {
+                                        continue;
+                                    };
+                                    Shape::Cylinders(link)
+                                }
                                 _ => continue,
                             };
                             rings.spatial.push(Circuit {
-                                ids: [id, ie, if_, ib],
-                                groups: [a, b, c, d],
+                                ids,
+                                groups,
                                 shape,
                                 input: driver,
                                 sign,
@@ -283,6 +365,9 @@ impl Rings {
         if delta == 0. {
             return Ok(());
         }
+        if self.locked && delta.abs() > tol {
+            return Err(TrackingStop::LockedCoordinate);
+        }
         if self
             .planar
             .iter()
@@ -295,6 +380,7 @@ impl Rings {
             let safe = match &ring.shape {
                 Shape::Spherical(s) => !s.crosses_toggle(entities, travel, tol),
                 Shape::Rod(r) => r.sweep(entities, travel, tol).ok_or(TrackingStop::Budget)?,
+                Shape::Cylinders(r) => r.sweep(entities, travel, tol),
             };
             if !safe || ring.state(entities, tol).side == 0 {
                 return Err(TrackingStop::Singular);
@@ -343,37 +429,39 @@ impl Rings {
             if !graph.fixed.contains(&a) || [b, c, d].iter().any(|x| graph.fixed.contains(x)) {
                 return None;
             }
-            let indices = [c, d].map(|g| graph.representatives[&g]);
-            let travel = delta * ring.sign;
-            let (pivot, n) = ring.input.world(entities);
-            let body = pose(entities[graph.representatives[&b]]);
-            prediction.insert(b, carry(body, pivot, pivot, v3::scale(n, travel)));
+            let indices = [b, c, d].map(|g| graph.representatives[&g]);
             let side = match sides {
                 Some(s) => *s.get(i)?,
                 None => ring.state(entities, tol).side,
             };
-            if delta == 0. && ring.state(entities, tol).side == side {
-                for g in [c, d] {
-                    if prediction
-                        .insert(g, pose(entities[graph.representatives[&g]]))
-                        .is_some()
-                    {
-                        return None;
+            let travel = delta * ring.sign;
+            let [arm, rod, output] = if delta == 0. && ring.state(entities, tol).side == side {
+                indices.map(|i| pose(entities[i]))
+            } else {
+                let [input, rod, output] = indices;
+                let revolute = || {
+                    let (pivot, n) = ring.input.world(entities);
+                    carry(pose(entities[input]), pivot, pivot, v3::scale(n, travel))
+                };
+                match &ring.shape {
+                    Shape::Spherical(s) => {
+                        let center = s.center();
+                        let [w_rod, w_output] = s.solution(entities, travel, side, tol)?;
+                        [
+                            revolute(),
+                            carry(pose(entities[rod]), center, center, w_rod),
+                            carry(pose(entities[output]), center, center, w_output),
+                        ]
                     }
+                    Shape::Rod(r) => {
+                        let [rod, output] =
+                            r.solution(entities, reference, [rod, output], travel, side, tol)?;
+                        [revolute(), rod, output]
+                    }
+                    Shape::Cylinders(r) => r.solution(entities, indices, travel, side, tol)?,
                 }
-                continue;
-            }
-            let [rod, output] = match &ring.shape {
-                Shape::Spherical(s) => {
-                    let center = s.center();
-                    let [rod, output] = s.solution(entities, travel, side, tol)?;
-                    [
-                        carry(pose(entities[indices[0]]), center, center, rod),
-                        carry(pose(entities[indices[1]]), center, center, output),
-                    ]
-                }
-                Shape::Rod(r) => r.solution(entities, reference, indices, travel, side, tol)?,
             };
+            prediction.insert(b, arm);
             if prediction.insert(c, rod).is_some() || prediction.insert(d, output).is_some() {
                 return None;
             }

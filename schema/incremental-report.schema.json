@@ -3,9 +3,25 @@
   "title": "IncrementalReport",
   "type": "object",
   "properties": {
+    "coordinates": {
+      "description": "Actuated coordinates of multi-DOF joints, measured from solved poses.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CoordinateState"
+      }
+    },
     "dof_remaining": {
       "description": "Sum of free DOF in the reduced components and any floating groups.",
       "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "dof_with_locks": {
+      "description": "Local DOF after additionally enforcing zero-width travel intervals.\nOne-sided stops are inequalities and do not count as bilateral locks.",
+      "type": [
+        "integer",
+        "null"
+      ],
       "format": "uint32",
       "minimum": 0
     },
@@ -44,6 +60,47 @@
     "stats"
   ],
   "$defs": {
+    "Coordinate": {
+      "type": "string",
+      "enum": [
+        "rotation",
+        "slide",
+        "u",
+        "v",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    "CoordinateState": {
+      "type": "object",
+      "properties": {
+        "coordinate": {
+          "$ref": "#/$defs/Coordinate"
+        },
+        "joint_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "target": {
+          "type": "number",
+          "format": "double"
+        },
+        "value": {
+          "description": "Measured pose, lifted near the requested turn for angular drives.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "joint_id",
+        "coordinate",
+        "value",
+        "target"
+      ]
+    },
     "Entity": {
       "description": "模型中的一个实体：稳定 id + 几何数据。",
       "type": "object",

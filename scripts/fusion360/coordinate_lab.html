@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ansatz · 多自由度关节实验室</title>
+<!--LICENSE-->
+<style>
+:root{color-scheme:light;--ink:#122d40;--muted:#546b7e;--line:#d5e1e9;--green:#006f62;--soft:#e4f6ef;--num:"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;background:#f3f7fa}
+button,select,input,output{font:inherit;color:inherit}
+button,select{border:1px solid var(--line);background:white;cursor:pointer;padding:7px 12px;border-radius:7px}
+button:hover,select:hover{background:#f1f6f8;border-color:#aac2d0}
+button[aria-pressed=true]{background:var(--soft);color:var(--green);border-color:#80bfb1}
+:focus-visible{outline:3px solid #309cda;outline-offset:3px}
+[hidden]{display:none!important}b{font-weight:600}svg{display:block;flex:none}
+header,.brand,nav,.flex,.rail,.tools,.row,.legend,.status,#axes,#branches,#actions{display:flex;align-items:center;gap:9px}
+header{background:#10283b;height:66px;padding:0 3%;color:#f6fbff;justify-content:space-between}
+.brand{font-weight:650;font-size:21px;letter-spacing:.015em}
+.brand small{font-size:14px;font-weight:400;color:#c4d5e1;padding-left:14px;margin-left:4px;border-left:1px solid #456073}
+.brand svg{width:32px}
+nav{height:100%;gap:3px}nav a,nav span{display:flex;align-items:center;gap:8px;padding:0 13px;color:#c6d6e0;font-size:14px;height:100%;border-bottom:3px solid transparent;text-decoration:none}
+nav a:hover,nav span{color:white;background:#1b384d;border-bottom-color:#5edbc5}
+nav i{font:600 13px var(--num);color:#62dac6}
+.version{font:12px var(--num);color:#b6cbd9}
+.version:before,.status:before{content:"";display:inline-block;border-radius:50%;background:currentColor;width:7px;height:7px;flex-shrink:0}
+.version:before{background:#46d7ac;margin-right:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(328px,27vw,405px);height:calc(100dvh - 66px);min-height:606px}
+.lab{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;min-width:0;background:radial-gradient(ellipse at 48% 38%,#fff 2%,#f3f8fa 50%,#e2ebf1)}
+#pick{display:flex;flex-wrap:wrap;gap:7px;padding:20px 3% 12px}
+#pick button{font-weight:600;color:#3c566a;background:#ffffffc2;padding:8px 14px}
+#pick button[aria-pressed=true]{background:#1b3e54;border-color:#1b3e54;color:white;box-shadow:0 2px 5px #213c4d17}
+#viewport{position:relative;overflow:hidden}
+#viewport canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;outline:none}
+#viewport canvas:active{cursor:grabbing}
+.flex,.row{justify-content:space-between}
+.head,.foot{margin:0 3%}
+.status{padding:5px 11px;background:#f2fcfad9;border-radius:16px;border:1px solid #b8e5da;color:#006857;font-size:13px;gap:7px}
+.status.stop{background:#fff2dd;color:#8d4c03;border-color:#dfb87b}
+.status.error{background:#ffefe9;color:#9d3612;border-color:#fed1bc}
+.tools{gap:5px;flex:none}.tools button{padding:5px 9px;font-size:13px}
+.foot{font-size:12px;color:var(--muted);margin-bottom:12px}
+.legend{color:#415e71;gap:15px}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{border-radius:3px;width:11px;height:11px}
+.rail{margin:0 3% 2.7%;background:white;border:1px solid #d4e1e9;border-radius:13px;gap:15px;box-shadow:0 6px 24px #1832470a;padding:15px 18px}
+.rail button{flex:none}.icon{padding:0;border:0;display:grid;place-items:center;width:32px;height:35px}
+#play{width:44px;height:44px;border-radius:50%;background:var(--green);color:white}
+#play:hover{background:#005348}
+#play[aria-pressed=true] #startShape,#play[aria-pressed=false] #pauseShape{display:none}
+#play svg{width:20px;height:20px}
+#reverse{width:34px;font-size:12px;color:#38516a}
+#reverse svg{width:20px}
+#reverse[data-sign="-1"] svg{transform:rotate(180deg)}
+#drive{display:block;width:100%;margin:0;accent-color:var(--green);cursor:pointer}
+.slider{flex:1;min-width:65px}
+#ticks{display:flex;justify-content:space-between;font:12px var(--num);color:var(--muted);padding:4px 1px 0}
+output{font:600 19px var(--num);min-width:79px;text-align:right}
+aside{padding:23px clamp(17px,1.9vw,30px) 18px;overflow:auto;display:flex;flex-direction:column;gap:16px;background:white;border-left:1px solid var(--line)}
+h1{font-weight:650;font-size:25px;margin:5px 0;line-height:1.35}
+#code{font:12px var(--num);color:var(--green);letter-spacing:.03em}
+p{margin:0;color:var(--muted);font-size:13px;line-height:1.72}
+section{border-top:1px solid var(--line);padding-top:14px}
+.row{font-size:13px;color:var(--muted);margin-top:7px}
+.row strong{font:600 15px var(--num);color:var(--ink)}
+.flex small,footer,#note,#hint{font-size:12px;color:var(--muted)}
+#joint{font-size:13px;padding:6px 9px}
+#axes,#branches,#actions{gap:6px;margin-top:10px}
+#axes button,#branches button,#actions button{flex:1;padding:7px 4px;font-size:13px}
+#branches button[aria-pressed=true],#axes button[aria-pressed=true]{background:#0b776b;color:white;border-color:#086357}
+#actions .probe{color:#915200;background:#fffaf0;border-color:#edd3a7}
+#actions .probe:hover{background:#fff1d8}
+#hint{margin-top:7px}
+#readout{border-radius:9px;background:#eff5f8;padding:10px 14px 13px}
+#actual{font:600 20px var(--num);color:var(--green)}
+#dof{color:var(--green)}
+#duration{font-family:var(--num)}
+#clear{padding:4px 9px;font-size:12px}
+footer{margin-top:auto}
+@media(min-width:861px) and (max-height:900px){aside{padding-top:15px;padding-bottom:12px;gap:10px}section{padding-top:10px}.row{margin-top:5px}h1{font-size:23px;margin:4px 0}#description{line-height:1.55}}
+@media(min-width:1080px){#value{min-width:120px}#value::before{content:"目标 ";font:12px "Microsoft YaHei",sans-serif;color:var(--muted)}}
+@media(max-width:1200px){.brand small{display:none}nav a,nav span{padding:0 9px}.rail{gap:10px;padding:12px}.help{display:none}#pick button{padding:7px 10px;font-size:13px}}
+@media(max-width:1010px){.version{display:none}nav a,nav span{padding:0 7px}.tools button{padding:5px 7px}.status{font-size:12px}output{font-size:17px;min-width:65px}#pick button{padding:7px 8px;font-size:12px}}
+@media(max-width:860px){header{height:auto;flex-direction:column;gap:7px;padding:11px 0 0}.brand small{display:block}.brand{font-size:18px}.brand svg{width:26px}nav{width:100%;justify-content:center}nav a,nav span{height:40px;font-size:13px;gap:4px;padding:0 4px;flex:1;justify-content:center;white-space:nowrap}main{display:block;height:auto;min-height:0}.lab{height:min(68dvh,680px);min-height:425px}.help{display:block}aside{padding:18px 5%;gap:14px;border-left:none}.rail{margin:0 10px 10px;padding:10px;gap:8px}#play{width:38px;height:38px}#pick{padding:12px 3% 9px;gap:5px}#pick button{padding:6px 9px}#ticks{font-size:10px}}
+@media(max-width:600px){.tools{gap:4px}.tools button{font-size:12px;padding:5px 6px}.legend{gap:12px}.legend i{width:9px;height:9px}.legend span{font-size:11px}.help{display:none}.status{padding:5px 7px}.head{flex-wrap:wrap;gap:5px}nav i{display:none}nav a,nav span{font-size:12px;padding:0 1px}.rail{padding:9px;gap:7px}output{font-size:16px;min-width:59px}#zero{padding:6px;font-size:12px}#pick{gap:4px;padding:10px 2% 7px}#pick button{font-size:11px;padding:6px 5px}.lab{height:58dvh}.slider{min-width:50px}#reverse{width:25px}}
+</style>
+<header>
+ <div class="brand"><svg viewBox="0 0 34 34" fill="none" stroke="#75e4d0" stroke-width="2.8"><path d="M4 26 16 5l13 21H4Zm6-10 13 1-7 10"/><g fill="#10283b"><circle cx="16" cy="6" r="3"/><circle cx="5" cy="26" r="3"/><circle cx="29" cy="26" r="3"/></g></svg>Ansatz<small>三维装配实验室</small></div>
+ <nav aria-label="研发阶段"><a href="index.html#lock"><i>01</i>装配评测</a><a href="index.html#bar"><i>02</i>连续运动</a><a href="index.html#engine"><i>03</i>增量求解</a><a href="index.html#loop-pedal"><i>04</i>闭环复测</a><a href="stage-5.html"><i>05</i>空间闭环</a><span aria-current="page"><i>06</i>多轴驱动</span></nav>
+ <div class="version" id="version">WASM</div>
+</header>
+<main>
+ <div class="lab">
+  <div id="pick" aria-label="装配体"></div>
+  <div class="flex head">
+   <div class="status" id="state" role="status">正在装入真实装配…</div>
+   <div class="tools">
+    <button id="focus" aria-pressed="false">聚焦关节</button>
+    <button id="shell" aria-pressed="false">透视</button>
+    <button id="guide" aria-pressed="true">标记</button>
+    <button id="home">复位</button>
+   </div>
+  </div>
+  <div id="viewport"></div>
+  <div class="flex foot">
+   <div class="legend"><span><i style="background:#dc6c1e"></i>驱动件</span><span><i style="background:#008c82"></i>其余活动件</span><span><i style="background:#8293a8"></i>固定件</span><span><i style="background:#dfab20"></i>观测点</span></div>
+   <div class="help">拖动旋转　·　滚轮缩放　·　右键平移</div>
+  </div>
+  <div class="rail">
+    <button id="play" aria-label="播放" aria-pressed="false" class="icon"><svg viewBox="0 0 24 24" fill="currentColor"><path id="startShape" d="M5 3L21 12 5 21Z"/><path id="pauseShape" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+    <button id="reverse" class="icon" aria-label="切换播放方向" title="切换播放方向"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h16m-7-7 7 7-7 7"/></svg><span>正向</span></button>
+    <div class="slider"><input type="range" id="drive" aria-label="驱动目标" step=".1"><div id="ticks"></div></div>
+    <output id="value" for="drive"></output><button id="zero">归零</button>
+  </div>
+ </div>
+ <aside>
+   <div><div id="code"></div><h1 id="title"></h1><p id="description"></p></div>
+   <section>
+     <div class="flex"><b>驱动关节</b><select id="joint" aria-label="驱动关节"></select></div>
+     <div id="axes" aria-label="驱动坐标"></div>
+     <div id="branches" aria-label="装配分支"></div><div id="actions"></div><p id="hint"></p>
+   </section>
+   <div id="readout">
+     <div class="flex"><b id="coordinate"></b><output id="actual"></output></div><div id="values"></div>
+   </div>
+   <section>
+     <div class="flex"><b>求解诊断</b><small id="duration"></small></div>
+     <div class="row"><span>剩余自由度</span><strong id="dof"></strong></div>
+     <div id="diagnostics"></div>
+   </section>
+   <section>
+     <div class="flex"><b>装配说明</b><button id="clear">释放全部驱动</button></div>
+     <p id="note"></p>
+   </section>
+   <footer>Fusion 360 Gallery · 第 04 卷 · 非商业研究<br>滑块范围仅供演示。未计算碰撞、接触或受力。</footer>
+ </aside>
+</main>
+<script id="scenes" type="application/json">__SCENES__</script>
+<script id="wasm" type="application/octet-stream">__WASM__</script>
+<script type="module">/*BUNDLE*/</script>
+</html>

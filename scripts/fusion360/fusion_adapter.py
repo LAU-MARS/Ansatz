@@ -73,7 +73,7 @@ def read_joint(source, record, rotations, issues, warnings):
             if g.get("type") == "JointOrigin":
                 g = source["joint_origins"][g["joint_origin"]]["joint_geometry"]
                 warnings.append(f"{name}: used underlying JointOrigin geometry")
-            return frame(g, rotations, record.get("occurrence_" + side, "root"))
+            return frame(g, rotations, record.get("occurrence_" + side) or "root")
 
         p, first = end("one")
         q, second = end("two")
@@ -107,6 +107,20 @@ def read_joint(source, record, rotations, issues, warnings):
             remainder = remainder - np.dot(remainder, along) * along
         elif kind == "Cylindrical":
             remainder = remainder - np.dot(remainder, second[label]) * second[label]
+            # Both source intervals refer to occurrence_two's installation
+            # frame. The solver measures both coordinates about occurrence_one.
+            # Do not infer a winding, mounting datum or direction from a single
+            # exported frame, or use the scalar assumed-zero fallback here.
+            if motion.get("rotation_axis") == "ZAxisJointDirection":
+                aligned = float(first["Z"] @ normal)
+                first_x, second_x = first["X"], second["X"]
+                phase = math.atan2(np.cross(second_x, first_x) @ normal, second_x @ first_x)
+                if (abs(first_x @ first["Z"]) <= 1e-5 and abs(second_x @ normal) <= 1e-5
+                        and ("is_flipped" not in record or record["is_flipped"] == (aligned < 0))):
+                    evidence = dict(method="cylinder_frames", sign=1 if aligned > 0 else -1,
+                                    gap=float(delta @ normal), phase=phase,
+                                    offset=record.get("offset", {}).get("value"),
+                                    angle=record.get("angle", {}).get("value"))
         elif kind == "Planar":
             remainder = np.dot(remainder, normal) * normal
         elif kind == "Ball":
@@ -159,6 +173,38 @@ def rebase_limits(lo, hi, evidence):
                 max=None if hi is None else hi - value, limitSource=evidence)
 
 
+def cylinder_limits(bounds, evidence):
+    """Resolve all enabled axes together or leave the joint explicitly unmapped."""
+    if evidence["method"] != "cylinder_frames":
+        return None
+    output = {}
+    for field, spec in bounds.items():
+        lo = spec["minimum_value"] if spec.get("is_minimum_value_enabled") else None
+        hi = spec["maximum_value"] if spec.get("is_maximum_value_enabled") else None
+        if any(v is not None and not math.isfinite(v) for v in (lo, hi)):
+            return None
+        if field == "slide_limits":
+            datum = dict(method="projected_gap", mounting=evidence["offset"], gap=evidence["gap"])
+        elif field == "rotation_limits":
+            datum = dict(method="frame_phase", mounting=evidence["angle"], phase=evidence["phase"])
+        else:
+            return None
+        if datum["mounting"] is None or not math.isfinite(datum["mounting"]):
+            return None
+        mapped = rebase_limits(lo, hi, datum)
+        source = mapped["limitSource"]
+        if (source["method"] == "assumed_zero" or not math.isfinite(source["snapshotValue"])
+                or (mapped["min"] is not None and mapped["min"] > 0)
+                or (mapped["max"] is not None and mapped["max"] < 0)):
+            return None
+        source["axisSign"] = evidence["sign"]
+        if evidence["sign"] < 0:
+            mapped["min"], mapped["max"] = (None if v is None else -v
+                                              for v in (mapped["max"], mapped["min"]))
+        output[field.removesuffix("_limits")] = mapped
+    return output
+
+
 def constraint(joint, reps, centers):
     a, b = reps[joint["a"]], reps[joint["b"]]
     kind = dict(type=joint["type"], a=a, b=b)
@@ -208,21 +254,30 @@ def occurrence_frames(source, ids):
     return centers, rotations
 
 
+COORDINATES = {"cylindrical": ("rotation", "slide"),
+               "mate": ("u", "v", "rotation"), "spherical": ("rx", "ry", "rz")}
+
+
 def convert(sample, source):
     recs = records(source)
     os = source["occurrences"]
     names = list(os)
     warnings, issues = [], []
-    if any(not j.get("occurrence_two") for j in recs):
+    missing = {key for key in ("occurrence_one", "occurrence_two")
+               if any(not j.get(key) for j in recs)}
+    if missing:
+        if any(not j.get("occurrence_one") and not j.get("occurrence_two") for j in recs):
+            raise ValueError("both joint occurrences are missing")
         names.append("root")
-        warnings.append("missing occurrence_two treated as grounded root")
+        for key in sorted(missing):
+            warnings.append(f"missing {key} treated as grounded root")
     if len(source["tree"]["root"]) != len(os):
         warnings.append("composed nested transforms, no implicit parent weld")
     ids = {key: i for i, key in enumerate(names, 1)}
     centers, rotations = occurrence_frames(source, ids)
 
     def endpoints(j):
-        return [ids[j.get("occurrence_two", "root")], ids[j["occurrence_one"]]]
+        return [ids[j.get(key) or "root"] for key in ("occurrence_two", "occurrence_one")]
 
     welds = [endpoints(j) for j in recs if joint_type(j) == "Rigid"]
     active = [j for j in recs if joint_type(j) != "Rigid"]
@@ -243,6 +298,14 @@ def convert(sample, source):
             number = 10000 + n
         used.add(number)
         typ = joint_type(j)
+        # Multi-axis source limits need a coordinate-specific datum, and
+        # Fusion's ball angles need not coincide with our twist projections.
+        # Never silently treat a bounded motion as an unrestricted probe.
+        unsupported = {key: value for key, value in motion.items()
+                       if key.endswith("_limits") and isinstance(value, dict)
+                       and (value.get("is_minimum_value_enabled") or value.get("is_maximum_value_enabled"))
+                       and typ in ("Cylindrical", "Ball", "Planar", "PinSlot")
+                       and not (typ == "PinSlot" and key == "rotation_limits")}
         if typ == "PinSlot":
             # An explicit intermediate carriage (two 1-DOF joints). Which
             # side owns the slot is a modeling assumption, not source truth.
@@ -258,7 +321,15 @@ def convert(sample, source):
         hi = limits.get("maximum_value") if limits.get("is_maximum_value_enabled") else None
         result = dict(id=number, name=j["name"], type=kinds[typ], a=a, b=b,
                       origin=point.tolist(), axis=axis.tolist(), min=None, max=None)
-        if lo is not None or hi is not None:
+        if typ == "Cylindrical" and unsupported:
+            mapped = cylinder_limits(unsupported, evidence)
+            if mapped:
+                result["coordinateLimits"] = mapped
+                unsupported = {}
+        if unsupported:
+            result["unmappedLimits"] = unsupported
+            warnings.append(f"{j['name']}: unmapped travel limits {sorted(unsupported)}")
+        if typ in ("Revolute", "Slider") and not unsupported and (lo is not None or hi is not None):
             result.update(rebase_limits(lo, hi, evidence))
             if result["limitSource"]["method"] == "assumed_zero":
                 warnings.append(f"{j['name']}: snapshot value assumed zero for source limits")
@@ -289,10 +360,16 @@ def convert(sample, source):
     pinned = fixed.union(auto, context)
     stationary = {group[k] for k in pinned}
     for j in joints:
-        j["drivable"] = (j["type"] in ("revolute", "prismatic") and not j["internal"]
-                          and not {group[j["a"]], group[j["b"]]} <= stationary)
+        available = not j["internal"] and not {group[j["a"]], group[j["b"]]} <= stationary
+        # Keep the original scalar benchmark population stable. A named
+        # coordinate is a candidate, subject to coupling with other joints.
+        j["drivable"] = j["type"] in ("revolute", "prismatic") and available
+        j["coordinates"] = list(COORDINATES.get(j["type"], ())) if available else []
     driver = next((j["id"] for j in joints if j["drivable"]), None)
+    named = next((dict(id=j["id"], coordinate=j["coordinates"][0]) for j in joints
+                  if j["coordinates"]), None)
     return dict(id=sample, occurrences=occurrences, welds=welds, joints=joints, driver=driver,
+                coordinateDriver=named,
                 rawModel=make_model(centers, {k: k for k in centers}, pinned, joints),
                 model=make_model(centers, group, pinned, joints),
                 grounded=sorted(fixed), references=auto, context=context,

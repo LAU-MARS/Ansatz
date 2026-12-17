@@ -117,6 +117,21 @@ impl AssemblySession {
     pub fn drive(&mut self, joint_id: u32, target: f64) -> JsValue {
         result_to_js(self.assembly.drive(joint_id, target))
     }
+    #[wasm_bindgen(js_name = coordinateValue)]
+    pub fn coordinate_value(&self, joint_id: u32, channel: &JsValue) -> JsValue {
+        match from_value::<ansatz_core::incremental::Coordinate>(channel.clone()) {
+            Ok(axis) => result_to_js(self.assembly.coordinate_value(joint_id, axis)),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
+    }
+
+    #[wasm_bindgen(js_name = driveCoordinate)]
+    pub fn drive_coordinate(&mut self, joint_id: u32, channel: &JsValue, target: f64) -> JsValue {
+        match from_value::<ansatz_core::incremental::Coordinate>(channel.clone()) {
+            Ok(axis) => result_to_js(self.assembly.drive_coordinate(joint_id, axis, target)),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
+    }
 }
 
 /// Continuous drive session. A stopped request still returns an ok envelope
@@ -143,6 +158,34 @@ impl MotionSession {
 
     pub fn drive(&mut self, joint_id: u32, target: f64) -> JsValue {
         result_to_js(self.session.drive(joint_id, target))
+    }
+    #[wasm_bindgen(js_name = coordinateValue)]
+    pub fn coordinate_value(&self, joint_id: u32, channel: &JsValue) -> JsValue {
+        match from_value::<ansatz_core::incremental::Coordinate>(channel.clone()) {
+            Ok(axis) => result_to_js(self.session.coordinate_value(joint_id, axis)),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
+    }
+
+    #[wasm_bindgen(js_name = driveCoordinate)]
+    pub fn drive_coordinate(&mut self, joint_id: u32, channel: &JsValue, target: f64) -> JsValue {
+        match from_value::<ansatz_core::incremental::Coordinate>(channel.clone()) {
+            Ok(axis) => result_to_js(self.session.drive_coordinate(joint_id, axis, target)),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
+    }
+
+    #[wasm_bindgen(js_name = driveCoordinateTrace)]
+    pub fn drive_coordinate_traced(
+        &mut self,
+        joint_id: u32,
+        channel: &JsValue,
+        target: f64,
+    ) -> JsValue {
+        match from_value::<ansatz_core::incremental::Coordinate>(channel.clone()) {
+            Ok(axis) => result_to_js(self.session.drive_coordinate_traced(joint_id, axis, target)),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
     }
 
     #[wasm_bindgen(js_name = driveTrace)]

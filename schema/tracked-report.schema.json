@@ -7,6 +7,25 @@
       "type": "number",
       "format": "double"
     },
+    "axial_lock_path": {
+      "description": "Ordered joint IDs on the independent path proving fixed axial travel.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      }
+    },
+    "blocking_coordinate": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Coordinate"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "blocking_joint": {
       "type": [
         "integer",
@@ -22,10 +41,56 @@
         "$ref": "#/$defs/BranchState"
       }
     },
+    "coordinate": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Coordinate"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "drive_probe": {
+      "description": "Optional tangent evidence at the last accepted pose after a stop.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DriveProbe"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "max_rotation": {
       "description": "Largest rigid body rotation between consecutive accepted poses, radians.",
       "type": "number",
       "format": "double"
+    },
+    "mobility_changes": {
+      "description": "(input, preceding DOF, new DOF) after activation of the drive.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "maxItems": 3,
+        "minItems": 3,
+        "prefixItems": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        ]
+      }
     },
     "phases": {
       "type": "array",
@@ -49,6 +114,26 @@
       "type": "integer",
       "format": "uint32",
       "minimum": 0
+    },
+    "reversal_seeds": {
+      "description": "Accepted steps initialized from earlier poses on this same drive.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "slider_circuit": {
+      "description": "Ordered [support pivot, moving pivot, rail, opposite pivot] circuit.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "maxItems": 4,
+      "minItems": 4
     },
     "steps": {
       "type": "integer",
@@ -82,14 +167,15 @@
       "type": "string",
       "enum": [
         "spherical_4r",
-        "rssr"
+        "rssr",
+        "rccr"
       ]
     },
     "BranchState": {
       "type": "object",
       "properties": {
         "joints": {
-          "description": "Drive, input-to-coupler, coupler-to-output, output-to-base IDs.",
+          "description": "Joint IDs around the circuit, starting with the drive. For RCCR,\ntraverse first to the adjacent cylinder, including for a C drive.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -103,7 +189,7 @@
           "$ref": "#/$defs/BranchKind"
         },
         "margin": {
-          "description": "Absolute sine of the oriented branch angle, between zero and one.",
+          "description": "Normalized separation of the two roots, between zero and one.",
           "type": "number",
           "format": "double"
         },
@@ -121,6 +207,130 @@
         "joints",
         "side",
         "margin"
+      ]
+    },
+    "Coordinate": {
+      "type": "string",
+      "enum": [
+        "rotation",
+        "slide",
+        "u",
+        "v",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    "CoordinateState": {
+      "type": "object",
+      "properties": {
+        "coordinate": {
+          "$ref": "#/$defs/Coordinate"
+        },
+        "joint_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "target": {
+          "type": "number",
+          "format": "double"
+        },
+        "value": {
+          "description": "Measured pose, lifted near the requested turn for angular drives.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "joint_id",
+        "coordinate",
+        "value",
+        "target"
+      ]
+    },
+    "DriveProbe": {
+      "description": "Local tangent information for the coupled core, excluding dependent trees,\nfixed-body columns and unrelated components. A rank increase is a necessary\nfirst-order test for driving smoothly, never a guarantee of finite travel.",
+      "type": "object",
+      "properties": {
+        "alternative_coordinate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coordinate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "alternative_joint": {
+          "description": "Optional independent input on the same coupled core, in place of the\nqueried drive. Its local rank must exceed rank_without_drive by one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "coordinate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coordinate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dof_with_drive": {
+          "description": "Add the queried coordinate at its measured value, not the failed goal.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "dof_without_drive": {
+          "description": "Preserve all other targets and zero-width travel intervals.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "instantaneous_only": {
+          "description": "True even when an alternative has been verified by a rank test.",
+          "type": "boolean"
+        },
+        "joint_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rank_with_alternative": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rank_with_drive": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rank_without_drive": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "joint_id",
+        "instantaneous_only",
+        "dof_without_drive",
+        "rank_without_drive",
+        "dof_with_drive",
+        "rank_with_drive"
       ]
     },
     "Entity": {
@@ -270,9 +480,25 @@
     "IncrementalReport": {
       "type": "object",
       "properties": {
+        "coordinates": {
+          "description": "Actuated coordinates of multi-DOF joints, measured from solved poses.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CoordinateState"
+          }
+        },
         "dof_remaining": {
           "description": "Sum of free DOF in the reduced components and any floating groups.",
           "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "dof_with_locks": {
+          "description": "Local DOF after additionally enforcing zero-width travel intervals.\nOne-sided stops are inequalities and do not count as bilateral locks.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint32",
           "minimum": 0
         },
@@ -513,14 +739,23 @@
       ]
     },
     "TrackingStop": {
-      "type": "string",
-      "enum": [
-        "joint_limit",
-        "singular",
-        "branch_change",
-        "step_too_large",
-        "not_converged",
-        "budget"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "joint_limit",
+            "singular",
+            "branch_change",
+            "step_too_large",
+            "not_converged",
+            "budget"
+          ]
+        },
+        {
+          "description": "The coordinate is invariant under the recognized linkage geometry.",
+          "type": "string",
+          "const": "locked_coordinate"
+        }
       ]
     },
     "Vec3": {

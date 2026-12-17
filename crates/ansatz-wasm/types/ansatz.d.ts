@@ -262,7 +262,16 @@ export interface AssemblyInput {
   model: AnsatzModel;
   welds?: [EntityId, EntityId][];
 }
+export type Coordinate = 'rotation' | 'slide' | 'u' | 'v' | 'rx' | 'ry' | 'rz';
+export interface CoordinateState {
+  joint_id: number;
+  coordinate: Coordinate;
+  value: number;
+  target: number;
+}
 export interface IncrementalReport {
+  dof_with_locks?: number;
+  coordinates?: CoordinateState[];
   outcome: SolveOutcome;
   entities: Entity[];
   joints: JointState[];
@@ -283,21 +292,40 @@ export interface IncrementalReport {
 export type MotionEnvelope = ReportEnvelope<MotionReport>;
 export type IncrementalEnvelope = ReportEnvelope<IncrementalReport>;
 export interface TrackingInput extends AssemblyInput {
-  limits?: { joint_id: number; min?: number | null; max?: number | null }[];
+  limits?: { joint_id: number; coordinate?: 'slide' | 'rotation'; min?: number | null; max?: number | null }[];
 }
 export interface BranchState {
-  kind: 'spherical_4r' | 'rssr';
+  kind: 'spherical_4r' | 'rssr' | 'rccr';
   joints: [number, number, number, number];
   side: -1 | 0 | 1;
   margin: number;
 }
+export interface DriveProbe {
+  joint_id: number;
+  coordinate?: Coordinate;
+  instantaneous_only: boolean;
+  dof_without_drive: number;
+  rank_without_drive: number;
+  dof_with_drive: number;
+  rank_with_drive: number;
+  alternative_joint?: number;
+  alternative_coordinate?: Coordinate;
+  rank_with_alternative?: number;
+}
 export interface TrackedReport {
+  coordinate?: Coordinate;
   report: IncrementalReport;
   requested: number;
   applied: number;
   reached: boolean;
-  stopped: 'joint_limit' | 'singular' | 'branch_change' | 'step_too_large' | 'not_converged' | 'budget' | null;
+  stopped: 'joint_limit' | 'locked_coordinate' | 'singular' | 'branch_change' | 'step_too_large' | 'not_converged' | 'budget' | null;
   blocking_joint: number | null;
+  blocking_coordinate?: 'slide' | 'rotation';
+  drive_probe?: DriveProbe;
+  axial_lock_path?: number[];
+  slider_circuit?: [number, number, number, number];
+  reversal_seeds?: number;
+  mobility_changes?: [number, number, number][];
   steps: number;
   retries: number;
   max_rotation: number;

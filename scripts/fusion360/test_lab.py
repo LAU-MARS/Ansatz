@@ -113,6 +113,11 @@ def run():
                 if key == "lock":
                     page.locator("#inspect").click()
                     assert page.locator("#caseRows tr").count() == 100
+                    assert page.locator("#caseRows tr").filter(has_text="仅会话驱动").count() == 4
+                    assert page.locator("#caseRows tr").filter(has_text="仅会话驱动").locator("button").count() == 4
+                    page.locator("#filter").select_option("incFail")
+                    assert page.locator("#caseRows tr").count() == 1
+                    assert "56433_67c97ec6" in page.locator("#caseRows").inner_text()
                     page.locator("#filter").select_option("subset")
                     assert page.locator("#caseRows tr").count() == 82
                     page.locator("#close").click()

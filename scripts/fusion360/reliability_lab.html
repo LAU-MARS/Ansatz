@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ansatz · 装配可靠性实验室</title>
+<!--LICENSE-->
+<style>
+:root{--bg:#f6f8fa;--ink:#142f41;--muted:#576f7e;--line:#dbe5e8;--accent:#067566;--teal:#008b79;--before:#99532c;--num:"Cascadia Mono",Consolas,monospace;color-scheme:light}
+*{box-sizing:border-box}body,h1,p{margin:0}
+body{color:var(--ink);background:var(--bg);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+a{color:inherit;text-decoration:none}svg{display:block}button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer;background:white;border:1px solid var(--line);border-radius:7px;padding:7px 12px}
+button:hover,select:hover{border-color:#aabcc7;background:#f3f7fa}
+button[aria-pressed=true]{color:var(--accent);border-color:#80c3b8;background:#e8f6f2}
+button:disabled{opacity:.4;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #37a9ea;outline-offset:3px}
+[hidden]{display:none!important}
+header,.brand,nav,.tools,.hrow,.key,.transport,.modes,.diagnostics div,.chartHead,.chartLegend,.jump,.legend,.legend span,.switch{display:flex;align-items:center;gap:9px}
+header,.tools,.hrow,.diagnostics div,.chartHead,.chartLegend{justify-content:space-between}
+header{height:68px;background:#112c3d;color:#fff;padding:0 2.5%}
+.brand{font-weight:650;font-size:22px;letter-spacing:.01em}.brand svg{width:32px}.brand small{font-size:14px;font-weight:400;margin-left:4px;padding-left:14px;border-left:1px solid #536d7b;color:#c6dce7}
+nav{height:100%;gap:2px}
+nav button{display:flex;align-items:center;gap:9px;color:#bfd0d9;border:none;background:none;font-size:14px;height:100%;border-radius:0;border-bottom:3px solid transparent;padding:0 16px}
+nav button span{font:600 13px var(--num);color:#73ddc7}
+nav button[aria-pressed=true],nav button:hover{background:#1e4256;color:white;border-color:#76e5c5}
+header a{font-size:13px;color:#cde1eb}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(350px,29vw,425px);height:calc(100dvh - 68px);min-height:650px}
+.lab{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-width:0;background:radial-gradient(ellipse at 50% 40%,#fff 5%,#f3f7fa 60%,#e4ebf1)}
+.tools{margin:21px 3% 0;flex-wrap:wrap}.key{flex-wrap:wrap}
+.key b,.stamp{font:600 13px var(--num);letter-spacing:.015em}
+.stamp{color:var(--accent)}.key small{color:var(--muted)}
+.tools button{padding:6px 10px;font-size:13px}
+#viewport{position:relative;overflow:hidden}
+#viewport canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;outline:none}
+#viewport canvas:active{cursor:grabbing}
+.hrow{margin:4px 3% 12px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+.legend{gap:16px}.legend span{gap:6px}.legend i{width:10px;height:10px;border-radius:2px}
+.hud{margin:0 3% 3%;border:1px solid #d6e1e8;background:#ffffffea;border-radius:14px;box-shadow:0 5px 24px #102b4110;padding:15px 19px}
+.transport{gap:14px}.transport .icon{display:grid;place-items:center;width:29px;height:35px;padding:0;border:0;color:#394e5e}
+.icon svg{width:19px}#play{color:white;background:var(--accent);width:43px;height:43px;border-radius:50%}#play:hover{background:#035e53}
+#play[aria-pressed=true] #startShape,#play[aria-pressed=false] #pauseShape{display:none}
+.timeline{flex:1;min-width:80px;position:relative}
+#frame{display:block;width:100%;margin:0;cursor:pointer;accent-color:var(--accent)}
+#ticks{display:flex;justify-content:space-between;color:#607581;font:12px var(--num);padding-top:5px}
+#counter{font:13px var(--num);min-width:60px;text-align:right}
+#speed{font:13px var(--num);padding:6px 4px}
+.jump{margin-top:13px;gap:7px;flex-wrap:wrap}
+.jump button{padding:5px 12px;color:#3b5665;background:#f6f9fb;font-size:12px}.jump button:hover{border-color:#81abbb}
+#phase{font-weight:600;margin-left:auto;font-size:13px}
+aside{overflow:auto;padding:22px clamp(18px,2vw,28px);background:white;border-left:1px solid var(--line)}
+h1{font-weight:650;font-size:25px;line-height:1.4;margin:5px 0}
+p{font-size:13px;color:var(--muted);line-height:1.7}
+section{border-top:1px solid var(--line);padding:16px 0 0;margin:16px 0 0}
+.modes{gap:0;background:#eef3f5;border:1px solid #e7edef;padding:3px;border-radius:9px;margin-top:14px}
+.modes button{background:transparent;color:#48616d;flex:1;border-color:transparent;font-size:13px;border-radius:6px;padding:5px 3px}
+.modes button[aria-pressed=true]{background:white;border-color:#d9e4e9;box-shadow:0 1px 3px #36546714;font-weight:600;color:var(--accent)}
+.modes #baseline[aria-pressed=true]{color:var(--before)}
+.status{background:#e4f5ef;color:var(--accent);font-weight:600;font-size:12px;display:inline-flex;align-items:center;border-radius:20px;gap:6px;padding:5px 10px}
+.status:before{content:"";display:block;width:6px;height:6px;border-radius:50%;background:currentColor}
+.status.warn{color:#944910;background:#fff1dd}
+.switch{justify-content:space-between;margin-top:12px}
+#driver{font:600 14px var(--num)}
+#input{font:600 29px var(--num);letter-spacing:-.02em;margin:5px 0;display:block}
+.diagnostics div{font-size:13px;color:var(--muted);margin:7px 0}
+.diagnostics strong{font:600 14px var(--num);color:var(--ink)}
+.chartHead{font-size:14px;font-weight:600}.chartHead small{font:12px var(--num);color:var(--muted)}
+#chart{display:block;width:100%;margin-top:9px;font:11px var(--num);color:#566e7d;overflow:visible}
+#chart text{fill:currentColor}#chart [data-index]{cursor:pointer}
+#chart [data-index]:focus-visible{stroke:#37a9ea;outline:none}
+.chartLegend{margin-top:5px;font-size:12px;color:var(--muted);gap:6px;flex-wrap:wrap}
+.chartLegend b{font:600 13px var(--num)}#nowEnd{color:var(--accent)}#oldEnd{color:var(--before)}
+footer{margin-top:10px;color:var(--muted);font-size:11px;line-height:1.7}
+#hash{font:11px var(--num)}
+#transport[hidden]{display:none}.hud:has(#transport[hidden]) .jump{margin:0}.jump button[aria-pressed=true]{border-color:#067566;color:#067566;background:#e8f6f2}
+#note{font-size:12px}
+@media(max-width:1010px){.brand small{display:none}.transport{gap:6px}.legend{gap:9px}.hrow .hint{display:none}.jump button{padding:5px 8px}nav button{padding:0 10px}#counter{display:none}}
+@media(max-width:820px){header{flex-wrap:wrap;height:auto;padding:11px 4% 0;gap:8px}.brand{font-size:19px}.brand svg{width:27px}.brand small{display:inline;font-size:12px}nav{order:3;width:100%;height:44px}nav button{font-size:13px;flex:1;justify-content:center;padding:0;gap:6px}main{display:block;height:auto;min-height:0}.lab{padding:1px 0 2px}#viewport{height:min(47vh,440px)}.tools{margin:13px 4% 0}.key b{font-size:12px}.key{gap:5px}.key small{display:none}.tools button{padding:5px 7px;font-size:12px}.hud{padding:11px}.jump{gap:5px;margin-top:8px}.jump button{font-size:12px;padding:5px 7px}.hrow{margin:5px 4% 11px}#phase{font-size:11px}aside{border-left:0;border-top:1px solid var(--line);padding:18px 5% 30px}.chartLegend{justify-content:start;gap:18px}.transport .icon{width:22px}#play{height:35px;width:35px}#speed{font:12px var(--num)}.legend{gap:11px}h1{font-size:23px}#chart{max-width:400px}}
+@media(max-width:410px){.brand small{display:none}.key{gap:3px}.tools{margin:10px 3% 0}.tools button{padding:4px 6px}#phase{width:100%;margin:3px 0 0}nav button span{display:none}.timeline{min-width:56px}.legend{gap:8px}#ticks{font-size:10px}}
+</style>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="#6ce4c5" stroke-width="2.5" stroke-linejoin="round"><path d="M18 2 33 10 33 26 18 34 3 26 3 10Z M3 10 18 18 33 10 M18 18V34 M10.5 14L25.5 6 M18 26L33 18"/></svg>Ansatz <small>装配可靠性实验室</small></div>
+  <nav id="nav" aria-label="选择实验"></nav>
+  <a id="gallery" href="index.html">装配总览 ↗</a>
+</header>
+<main>
+ <div class="lab">
+  <div class="tools">
+   <div class="key"><b id="id"></b><small id="count"></small></div>
+   <div class="key"><button id="ghost" aria-pressed="false">叠加初始轮廓</button><button id="home">视角复位</button></div>
+  </div>
+  <div id="viewport"></div>
+  <div class="hrow">
+   <div class="legend"><span><i style="background:#eb7828"></i><span id="driveLegend">驱动组</span></span><span id="linkLegend"><i style="background:#008e82"></i>从动件</span><span><i style="background:#536d84"></i>参考件</span><span id="ghostLegend" hidden><i style="background:#8c61c4"></i><span id="ghostLabel">初始轮廓</span></span></div>
+   <span class="hint">拖动旋转 · 右键平移 · 滚轮缩放</span>
+  </div>
+  <div class="hud">
+   <div id="transport" class="transport">
+    <button id="play" class="icon" aria-label="播放" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor"><path id="startShape" d="M6 4 21 12 6 20Z"/><path id="pauseShape" d="M5 4H10V20H5ZM14 4H19V20H14Z"/></svg></button>
+    <button class="icon" id="prev" aria-label="上一帧"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5V19M19 5 9 12 19 19Z"/></svg></button>
+    <div class="timeline"><input id="frame" type="range" min="0" step="1" value="0" aria-label="求解帧"><div id="ticks"></div></div>
+    <button class="icon" id="next" aria-label="下一帧"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 5V19M5 5 15 12 5 19Z"/></svg></button>
+    <output for="frame" id="counter"></output>
+    <select id="speed" aria-label="播放速度"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+   </div>
+   <div id="jumps" class="jump"><span id="phase"></span></div>
+  </div>
+ </div>
+ <aside>
+  <div class="stamp">FUSION 360 GALLERY &nbsp; / &nbsp; CLI 离线回放</div>
+  <h1 id="title"></h1>
+  <p id="description"></p>
+  <div class="modes" id="modes">
+   <button id="current" aria-pressed="true">当前内核</button>
+   <button id="baseline" aria-pressed="false">评测基线</button>
+  </div>
+  <div class="switch"><div id="driver"></div><div id="status" class="status"></div></div>
+  <output for="frame" id="input"></output>
+  <p id="request" hidden></p>
+  <div class="diagnostics">
+    <div><span id="dofLabel">剩余自由度</span><strong id="dof"></strong></div>
+    <div id="checkRow" hidden><span>独立秩检查 · 自由度</span><strong id="check"></strong></div>
+    <div id="lockedRow" hidden><span>计入等值限位</span><strong id="locked"></strong></div>
+    <div id="gapRow" hidden><span>45° 去返原点差</span><strong id="gap"></strong></div>
+    <div id="seedsRow" hidden><span>全程复用历史初值</span><strong id="seeds"></strong></div>
+    <div><span>最大原点位移</span><strong id="shift"></strong></div>
+    <div><span>几何误差 · 位置</span><strong id="linear"></strong></div>
+    <div><span>几何误差 · 角度</span><strong id="angular"></strong></div>
+  </div>
+  <section>
+   <div class="chartHead"><span id="chartTitle"></span><small id="chartUnit">mm</small></div>
+   <svg id="chart" viewBox="0 0 328 126" role="group" aria-label="逐帧位移"></svg>
+   <div class="chartLegend"><div><span id="nowName"></span> <b id="nowEnd"></b></div><div id="comparison"><span id="oldName"></span> <b id="oldEnd"></b></div></div>
+  </section>
+  <section>
+   <p id="note"></p>
+   <footer><span id="hash"></span> · <span id="method"></span><br>Gallery a1.0.0 · 仅供非商业研究</footer>
+  </section>
+ </aside>
+</main>
+<script type="application/json" id="scenes">__SCENES__</script>
+<script type="module">/*BUNDLE*/</script>
+</html>

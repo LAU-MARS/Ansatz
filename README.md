@@ -41,8 +41,24 @@ coaxial, distance (**anchored**), angle, and fixed.
 Use `MotionSession` (CLI `track`) for continuous drives on a compiled
 assembly. It tracks turns, checks active and passive travel at accepted
 substeps, and guards planar four-bars, concurrent-axis spherical four-bars
-and skew RSSR linkages containing the drive. A blocked
+and skew RSSR linkages, plus RCCR linkages with parallel revolute axes
+and exactly one cylinder parallel to them. A blocked
 request returns the last accepted pose, a stop reason and `reached=false`.
+
+For the current development build, `track --snapshot` validates the start and
+can repair a disturbed pose against travel bounds. A cylindrical limit names
+`slide` or `rotation`. The motion session rechecks prior solutions on reversal
+and can return local rank evidence and an alternative input after a stop.
+See [motion semantics](docs/adr/0013-loop-reliability.md),
+[frozen regression cases](scripts/fusion360/reliability/README.md) and the
+[four interactive Gallery comparisons](scripts/fusion360/reliability_lab.md).
+
+The development CLI accepts named coordinates in both `incremental` and
+`track`. For a cylindrical joint, `--drive 5.slide=1 --drive 5.rotation=0.5`
+holds the first target while setting the second. Planar mates support
+`u`, `v`, `rotation`, and balls support `rx`, `ry`, `rz` swing-twist angles.
+See the [coordinate conventions](docs/adr/0012-assembly-coordinate-drives.md)
+and [offline Gallery examples](scripts/fusion360/README.md#第六阶段多自由度驱动).
 
 The [spatial lab](scripts/fusion360/README.md#第五阶段空间闭环) adds five
 standalone parametric scenes. A shared crank can drive two rods in four

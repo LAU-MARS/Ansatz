@@ -966,6 +966,18 @@
         }
       ]
     },
+    "Coordinate": {
+      "type": "string",
+      "enum": [
+        "rotation",
+        "slide",
+        "u",
+        "v",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
     "Entity": {
       "description": "模型中的一个实体：稳定 id + 几何数据。",
       "type": "object",
@@ -1113,6 +1125,17 @@
     "JointLimit": {
       "type": "object",
       "properties": {
+        "coordinate": {
+          "description": "Required for cylindrical rotation or slide. Omit for scalar joints.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coordinate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "joint_id": {
           "type": "integer",
           "format": "uint32",

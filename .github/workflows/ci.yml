@@ -116,6 +116,14 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install numpy
       - run: python scripts/fusion360/test_bench.py
+      - run: python scripts/fusion360/test_drives.py
+      - run: python scripts/fusion360/test_coordinates.py
+      - run: python scripts/fusion360/test_cylinder_limits.py
+      - run: python scripts/fusion360/test_axial_proof.py
+      - run: python scripts/fusion360/test_reliability.py
+      - run: python scripts/fusion360/test_limit_repair.py
+      - run: python scripts/fusion360/test_slide_reach.py
+      - run: python scripts/fusion360/test_download_assembly.py
       - run: python scripts/fusion360/test_spatial.py
 
   evolve-eval:

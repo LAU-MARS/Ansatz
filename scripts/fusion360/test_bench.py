@@ -38,6 +38,19 @@ def example():
 
 
 class Adapter(unittest.TestCase):
+    def test_root_can_be_either_joint_endpoint(self):
+        for key, body in [("occurrence_one", "b"), ("occurrence_two", "a")]:
+            data = example()
+            del data["joints"]["j"][key]
+            mapped = convert("fixture", data)
+            root = mapped["occurrences"]["root"]["id"]
+            self.assertEqual(mapped["joints"][0][body], root)
+            self.assertIn(root, mapped["grounded"])
+            self.assertIn(f"missing {key} treated as grounded root", mapped["warnings"])
+        del data["joints"]["j"]["occurrence_one"]
+        with self.assertRaisesRegex(ValueError, "both joint occurrences"):
+            convert("fixture", data)
+
     def test_welds_preserve_world_anchor_and_dof(self):
         scene = convert("fixture", example())
         self.assertFalse(scene["sourceIssues"])

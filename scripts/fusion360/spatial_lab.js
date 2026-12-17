@@ -4,8 +4,14 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { initSync, MotionSession, version } from 'ansatz';
 
 const $ = id => document.getElementById(id);
-const {examples, gallery} = JSON.parse($('scenes').textContent);
+const {examples, gallery, coordinates} = JSON.parse($('scenes').textContent);
 if (!gallery) document.querySelectorAll('nav a').forEach(el=>el.remove());
+if (coordinates) {
+  const next=document.createElement('a');
+  next.href='stage-6.html';
+  next.textContent='第六阶段 · 真实装配多轴驱动 →';
+  document.querySelector('footer').prepend(next,document.createElement('br'));
+}
 const rad = Math.PI / 180, tau = Math.PI * 2;
 const fmt = n => +n.toFixed(spec.key==='narrow-rssr'?3:2)+'°';
 const row = (label, value) => '<div class="row"><span>'+label+'</span><strong>'+value+'</strong></div>';

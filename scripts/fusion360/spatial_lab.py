@@ -29,7 +29,8 @@ def build(pkg, output):
                 raise ValueError("Unexpected asymmetric interval")
             item["gap"] = [edge, other]
     path = output / "stage-5.html"
-    build_page(pkg.resolve(), dict(examples=examples, gallery=(output / "index.html").is_file()),
+    build_page(pkg.resolve(), dict(examples=examples, gallery=(output / "index.html").is_file(),
+                                   coordinates=(output / "stage-6.html").is_file()),
                path, entry="spatial_lab")
     return path
 

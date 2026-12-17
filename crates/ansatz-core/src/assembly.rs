@@ -19,7 +19,8 @@
 //! - angle：真实夹角减目标；0/π 用方向对齐向量（避免端点秩退化）。
 //! - fixed：结构性消参（0 行）；同一刚体重复 fixed 直接报冗余。
 
-use crate::linalg::{equilibrate_columns, rank_from_sv, singular_values, svd_lm_step};
+pub mod coordinate;
+use crate::linalg::{equilibrate_columns, rank_from_sv, singular_values, LmStep};
 use crate::model::{Constraint, ConstraintKind, Entity, Geometry, Model, SolveOutcome, Vec3};
 use crate::report::{
     Action, ConstraintGroup, ConstraintResidual, Diagnostics, SolveError, SolveReport, Suggestion,
@@ -29,6 +30,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use coordinate::Drive;
 
 /// 一个刚体在求解器中的槽位。
 struct BodySlot {
@@ -43,6 +45,11 @@ struct BodySlot {
 
 /// 预归一化的约束块描述。
 enum BlockDesc {
+    Actuator {
+        a: usize,
+        b: usize,
+        drive: Drive,
+    },
     Mate {
         cid: u32,
         a: usize,
@@ -150,6 +157,7 @@ fn perp_ref(d: [f64; 3]) -> [f64; 3] {
 impl BlockDesc {
     fn cid(&self) -> u32 {
         match self {
+            BlockDesc::Actuator { drive, .. } => drive.id,
             BlockDesc::Mate { cid, .. }
             | BlockDesc::Coaxial { cid, .. }
             | BlockDesc::Distance { cid, .. }
@@ -163,6 +171,7 @@ impl BlockDesc {
 
     fn rows(&self) -> usize {
         match self {
+            BlockDesc::Actuator { .. } => 1,
             BlockDesc::Mate { .. } => 4,
             BlockDesc::Coaxial { .. } => 6,
             BlockDesc::Distance { value: 0.0, .. } => 3,
@@ -183,6 +192,7 @@ impl BlockDesc {
 
     fn kind_name(&self) -> &'static str {
         match self {
+            BlockDesc::Actuator { .. } => "actuator",
             BlockDesc::Mate { .. } => "mate",
             BlockDesc::Coaxial { .. } => "coaxial",
             BlockDesc::Distance { .. } => "distance",
@@ -197,7 +207,8 @@ impl BlockDesc {
     /// 块涉及的刚体槽位。
     fn bodies(&self) -> Vec<usize> {
         match self {
-            BlockDesc::Mate { a, b, .. }
+            BlockDesc::Actuator { a, b, .. }
+            | BlockDesc::Mate { a, b, .. }
             | BlockDesc::Coaxial { a, b, .. }
             | BlockDesc::Distance { a, b, .. }
             | BlockDesc::Angle { a, b, .. }
@@ -219,6 +230,21 @@ pub(crate) fn solve_with_phases(
     model: &Model,
     phases: Option<&alloc::collections::BTreeMap<u32, f64>>,
 ) -> Result<SolveReport, SolveError> {
+    solve_with_drives(model, phases, &[])
+}
+
+struct Prepared {
+    slots: Vec<BodySlot>,
+    fixed: Vec<(u32, u32)>,
+    blocks: Vec<BlockDesc>,
+    x: Vec<f64>,
+}
+
+fn prepare(
+    model: &Model,
+    phases: Option<&alloc::collections::BTreeMap<u32, f64>>,
+    drives: &[Drive],
+) -> Result<Prepared, SolveError> {
     // ── 1. 收集刚体，校验实体类型 ─────────────────────────────────
     let mut slots: Vec<BodySlot> = Vec::new();
     let mut fixed: Vec<(u32, u32)> = Vec::new(); // (约束 id, 实体 id)
@@ -263,7 +289,6 @@ pub(crate) fn solve_with_phases(
     }
 
     // ── 2. 校验并构建约束块（含归一化）────────────────────────────
-    let tol = model.params.tolerance;
     let mut blocks: Vec<BlockDesc> = Vec::new();
     for constraint in &model.constraints {
         let c: &Constraint = constraint;
@@ -551,6 +576,13 @@ pub(crate) fn solve_with_phases(
             }
         };
         blocks.push(desc);
+        for &drive in drives
+            .iter()
+            .filter(|d| d.id == c.id && !matches!(c.kind, ConstraintKind::Fixed { .. }))
+        {
+            let (a, b) = two_slots(c, drive.a, drive.b, &find_slot)?;
+            blocks.push(BlockDesc::Actuator { a, b, drive });
+        }
     }
 
     // ── 3. 自由参数布局：fixed 体 0 参数，其余 6 个 ────────────────
@@ -564,7 +596,6 @@ pub(crate) fn solve_with_phases(
             n += 6;
         }
     }
-    let dof_total = (slots.len() * 6) as u32;
 
     // 初始状态 = 输入位姿
     let mut x: Vec<f64> = alloc::vec![0.0; n];
@@ -579,6 +610,85 @@ pub(crate) fn solve_with_phases(
         }
     }
 
+    Ok(Prepared {
+        slots,
+        fixed,
+        blocks,
+        x,
+    })
+}
+
+/// Local tangent Jacobian in solver row order. Each actuator contributes exactly
+/// one row, including the optional last row of a scalar joint block.
+pub(crate) struct DriveJacobian {
+    pub data: Vec<f64>,
+    pub cols: usize,
+    pub actuators: Vec<(u32, Option<coordinate::Coordinate>, usize)>,
+}
+
+pub(crate) fn drive_jacobian(model: &Model, drives: &[Drive]) -> Result<DriveJacobian, SolveError> {
+    let Prepared {
+        slots, blocks, x, ..
+    } = prepare(model, None, drives)?;
+    let (r, data) = eval(&x, &slots, &blocks);
+    ensure_finite(&r, &data)?;
+    let mut actuators = Vec::new();
+    let mut end = 0;
+    for b in &blocks {
+        end += b.rows();
+        match b {
+            BlockDesc::Actuator { drive, .. } => {
+                actuators.push((drive.id, Some(drive.coordinate), end - 1))
+            }
+            BlockDesc::Joint {
+                cid,
+                drive: Some(_),
+                ..
+            } => actuators.push((*cid, None, end - 1)),
+            _ => {}
+        }
+    }
+    Ok(DriveJacobian {
+        data,
+        cols: x.len(),
+        actuators,
+    })
+}
+
+pub(crate) fn solve_with_drives(
+    model: &Model,
+    phases: Option<&alloc::collections::BTreeMap<u32, f64>>,
+    drives: &[Drive],
+) -> Result<SolveReport, SolveError> {
+    solve_report(model, phases, drives, true)
+}
+
+/// Compiled sessions publish residuals, joints and rank only. Their local
+/// subproblems don't need the full per-block redundancy partition.
+pub(crate) fn solve_component(
+    model: &Model,
+    phases: Option<&alloc::collections::BTreeMap<u32, f64>>,
+    drives: &[Drive],
+) -> Result<SolveReport, SolveError> {
+    crate::solver::validate(model)?;
+    solve_report(model, phases, drives, false)
+}
+
+fn solve_report(
+    model: &Model,
+    phases: Option<&alloc::collections::BTreeMap<u32, f64>>,
+    drives: &[Drive],
+    redundancy: bool,
+) -> Result<SolveReport, SolveError> {
+    let Prepared {
+        slots,
+        fixed,
+        blocks,
+        mut x,
+    } = prepare(model, phases, drives)?;
+    let n = x.len();
+    let dof_total = (slots.len() * 6) as u32;
+    let tol = model.params.tolerance;
     // ── 4. LM 迭代 ────────────────────────────────────────────────
     let m: usize = blocks.iter().map(|b| b.rows()).sum();
     let (mut r, mut j) = eval(&x, &slots, &blocks);
@@ -591,15 +701,16 @@ pub(crate) fn solve_with_phases(
     let proven_at_input = find_conflicts(&x, &r, tol, &blocks, &initial_ranges, &slots);
     while !converged && proven_at_input.is_empty() && iterations < max_iter && n > 0 {
         iterations += 1;
-        // LM 步用 SVD 阻尼伪逆（svd_lm_step）：装配约束的残差行天然线性
+        // LM 步用 SVD 阻尼伪逆（LmStep）：装配约束的残差行天然线性
         // 相关（mate 的 nA+nB 秩 2/3、coaxial 的叉积秩 4/6），正规方程在
         // λ 小时病态（条件数 ~1/σ² → 步长放大 → 拒绝 → λ 震荡爬行）；
         // SVD 形式把零奇异方向截断，秩亏下仍二次收敛。
         let r_norm = residual_norm(&r);
         let (scaled_j, divisors) = equilibrate_columns(&j, m, n)?;
+        let factor = LmStep::factor(&scaled_j, &r, m, n)?;
         let mut accepted = false;
         for _ in 0..8 {
-            let mut d = svd_lm_step(&scaled_j, &r, m, n, lambda)?;
+            let mut d = factor.step(lambda)?;
             for (v, divisor) in d.iter_mut().zip(&divisors) {
                 *v /= divisor;
             }
@@ -662,7 +773,7 @@ pub(crate) fn solve_with_phases(
             in_conflict[k] = true;
         }
     }
-    let redundant_blocks = if n > 0 && converged {
+    let redundant_blocks = if redundancy && n > 0 && converged {
         redundant_groups(&diagnostic_j, n, &sv, &blocks, &ranges, &in_conflict)?
     } else {
         Vec::new()
@@ -1195,6 +1306,20 @@ fn eval(x: &[f64], slots: &[BodySlot], blocks: &[BlockDesc]) -> (Vec<f64>, Vec<f
     let mut row = 0usize;
     for block in blocks {
         match *block {
+            BlockDesc::Actuator { a, b, drive } => {
+                if let Some((value, ga, gb)) = drive.measure(&bodies[a], &bodies[b]) {
+                    r[row] = drive.residual(value);
+                    for (i, (gt, gw)) in [(a, ga), (b, gb)] {
+                        if let Some(off) = slots[i].param_off {
+                            write_row(&mut j, n, row, off, gt);
+                            write_row(&mut j, n, row, off + 3, gw);
+                        }
+                    }
+                } else {
+                    // Undefined twist cannot satisfy any angular target.
+                    r[row] = core::f64::consts::PI;
+                }
+            }
             BlockDesc::Fixed { .. } => {}
             BlockDesc::Distance {
                 cid: _,

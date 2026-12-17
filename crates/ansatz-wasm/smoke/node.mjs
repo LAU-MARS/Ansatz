@@ -228,4 +228,48 @@ for (const side of [-1, 1]) {
     session.free();
   }
 }
+const cylinder = { entities: rig.entities.slice(0, 2), constraints: [rig.constraints[0],
+  { id: 2, kind: { type: 'cylindrical', a: 1, b: 2, a_axis: axis, b_axis: axis } }] };
+for (const Session of [wasm.AssemblySession, wasm.MotionSession]) {
+  const s = new Session({ model: cylinder });
+  try {
+    assert.equal(s.coordinateValue(2, 'slide').result, 0);
+    const command = s.driveCoordinate(2, 'slide', 3);
+    assert.equal(command.ok, true);
+    assert.equal(s.coordinateValue(2, 'slide').result, 3);
+    const previous = s.snapshot();
+    assert.equal(previous.result.dof_remaining, 1);
+    assert.equal(s.driveCoordinate(2, 'rx', 1).ok, false);
+    assert.equal(s.driveCoordinate(2, 'bad', 1).ok, false);
+    assert.deepEqual(s.snapshot(), previous);
+    if (Session === wasm.MotionSession) {
+      const path = s.driveCoordinateTrace(2, 'rotation', Math.PI * 2 + 0.1);
+      assert.equal(path.result.result.reached, true);
+      assert.ok(path.result.frames.length > 72);
+      assert.ok(Math.abs(s.coordinateValue(2, 'rotation').result - Math.PI * 2 - 0.1) < 1e-9);
+      assert.equal(s.snapshot().result.dof_remaining, 0);
+      assert.equal(s.coordinateValue(2, 'slide').result, 3);
+    }
+  } finally {
+    s.free();
+  }
+}
+{
+  const session = new wasm.MotionSession({ model: cylinder, limits: [
+    { joint_id: 2, coordinate: 'slide', min: 0, max: 0 },
+    { joint_id: 2, coordinate: 'rotation', max: 0.1 },
+  ] });
+  try {
+    const pose = session.snapshot().result;
+    assert.equal(pose.dof_remaining, 2);
+    assert.equal(pose.dof_with_locks, 1);
+    const step = session.driveCoordinateTrace(2, 'rotation', 0.3).result.result;
+    assert.equal(step.stopped, 'joint_limit');
+    assert.equal(step.blocking_coordinate, 'rotation');
+    assert.equal(step.report.dof_with_locks, 0);
+    assert.equal(step.applied, 0.1);
+  } finally {
+    session.free();
+  }
+}
 console.log('wasm smoke: ALL PASS');

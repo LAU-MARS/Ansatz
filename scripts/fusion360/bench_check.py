@@ -40,6 +40,23 @@ def distance(before, after):
             max(angle(after[i][1] @ r.T) for i, (_, r) in before.items()))
 
 
+def direction(axis, coordinate):
+    """Drive projection in body A, which is world-aligned at import."""
+    if coordinate in ("rx", "ry", "rz"):
+        return np.eye(3)["xyz".index(coordinate[-1])]
+    if coordinate in ("u", "v"):
+        u = np.cross(axis, np.eye(3)[np.argmin(np.abs(axis))])
+        u /= np.linalg.norm(u)
+        return u if coordinate == "u" else np.cross(axis, u)
+    if coordinate in ("rotation", "slide"):
+        return axis
+    raise ValueError("unknown coordinate")
+
+
+def angular_coordinate(coordinate):
+    return coordinate in ("rotation", "rx", "ry", "rz")
+
+
 class Checker:
     """Use world pivots/axes + weld map, independently of Rust model anchors."""
 
@@ -55,7 +72,26 @@ class Checker:
             if a != b:
                 self.joints.append((j, a, b, np.array(j["axis"]), np.array(j["origin"])))
 
-    def mobility(self, drive=None):
+    def measure(self, current, drive, coordinate):
+        """Measure scalar motion directly from the world poses and source pivot."""
+        _, a, b, axis, p = next(s for s in self.joints if s[0]["id"] == drive)
+        ta, ra = current[a]
+        tb, rb = current[b]
+        n = direction(axis, coordinate)
+        if not angular_coordinate(coordinate):
+            delta = tb + rb @ (p - self.start[b][0]) - ta - ra @ (p - self.start[a][0])
+            return float(delta @ (ra @ n))
+        # Project relative rotation onto two transverse directions. The
+        # closest SO(2) rotation gives twist without using a quaternion.
+        r = ra.T @ rb
+        u = direction(n, "u")
+        v = np.cross(n, u)
+        x, y = u @ r @ u + v @ r @ v, v @ r @ u - u @ r @ v
+        if math.hypot(x, y) < 1e-20:
+            raise ValueError("undefined transverse rotation")
+        return math.atan2(y, x)
+
+    def mobility(self, drive=None, coordinate=None):
         """Local DOF at snapshot from instantaneous velocity compatibility.
 
         At a shared point p, relative linear velocities must agree except
@@ -78,7 +114,14 @@ class Checker:
                 "mate": (parallel, transverse),
             }[typ]
             if j["id"] == drive:
-                linear = angular = eye
+                if coordinate is None:
+                    linear = angular = eye
+                else:
+                    n = direction(axis, coordinate)
+                    if angular_coordinate(coordinate):
+                        angular = angular + np.outer(n, n)
+                    else:
+                        linear = linear + np.outer(n, n)
             block = np.zeros((6, len(free) * 6))
             for sign, body in [(-1, a), (1, b)]:
                 if body in columns:
@@ -96,12 +139,18 @@ class Checker:
         singular = np.linalg.svd(matrix, compute_uv=False)
         return int(6 * len(free) - np.count_nonzero(singular > singular[0] * 1e-10))
 
-    def verify(self, current, drive=None, target=None):
-        """Max linear/angular errors, and limit violations in snapshot coordinates."""
+    def verify(self, current, drive=None, target=None, coordinate=None, *, phases=None):
+        """Max errors and limit violations. Pass a fresh phases dict per continuous trace."""
         if set(self.start) != set(current):
             raise ValueError("missing or unexpected body")
         linear = angular = 0.
         hits = []
+        if coordinate is not None:
+            residual = self.measure(current, drive, coordinate) - target
+            if angular_coordinate(coordinate):
+                angular = abs(math.remainder(residual, math.tau))
+            else:
+                linear = abs(residual)
         for i in self.fixed:
             t, r = current[i]
             linear = max(linear, np.linalg.norm(t - self.start[i][0]))
@@ -126,6 +175,23 @@ class Checker:
                 angular = max(angular, angle(rb @ ra.T))
             elif typ != "spherical":
                 angular = max(angular, math.atan2(np.linalg.norm(np.cross(u, v)), u @ v))
+            for channel, limits in j.get("coordinateLimits", {}).items():
+                q = slide
+                if channel == "rotation":
+                    q = self.measure(current, j["id"], channel)
+                    if phases is not None:
+                        prior = phases.get(j["id"], 0.)
+                        q = prior + math.remainder(q - prior, math.tau)
+                        phases[j["id"]] = q
+                        if drive == j["id"] and coordinate == channel:
+                            angular = max(angular, abs(q - target))
+                # Also check the original interval in occurrence_two's frame,
+                # independently of the sign and endpoint conversion in the adapter.
+                source = limits["limitSource"]
+                value = source["snapshotValue"] + source["axisSign"] * q
+                if ((source["sourceMin"] is not None and value < source["sourceMin"] - 1e-7)
+                        or (source["sourceMax"] is not None and value > source["sourceMax"] + 1e-7)):
+                    hits.append(j["id"])
             if typ == "revolute":
                 ref = np.eye(3)[np.argmin(np.abs(axis))]
                 ref = ref - axis * (axis @ ref)
