@@ -129,6 +129,18 @@ export type ConstraintKind =
       b_ref?: Vec3;
     }
   | {
+      /** 螺旋副。lead 为每正转一圈的有符号轴向位移，必须有限且非零。
+       * rotation（连续弧度）与 slide（模型长度）驱动同一自由度，后一次替换前一次。 */
+      type: 'helical';
+      a: EntityId;
+      b: EntityId;
+      a_axis: Axis3;
+      b_axis: Axis3;
+      a_ref?: Vec3;
+      b_ref?: Vec3;
+      lead: number;
+    }
+  | {
       /**
        * 移动副，消 5 留 1。δ = (b 轴原点 − a 轴原点)·(a 轴方向)；drive 是 δ 的绝对目标。
        * a_ref、b_ref、roll 必须一起提供；全部缺省选确定性参考并锁零滚转，不退化为圆柱副。
@@ -191,7 +203,8 @@ export interface ConstraintResidual {
 
 export interface JointState {
   constraint_id: number;
-  joint_kind: 'revolute' | 'cylindrical' | 'prismatic';
+  joint_kind: 'revolute' | 'cylindrical' | 'prismatic' | 'helical';
+  /** helical 为含完整圈数的连续转角（弧度）。 */
   value: number;
   human_message: string;
 }

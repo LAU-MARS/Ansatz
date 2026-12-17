@@ -76,7 +76,8 @@ pub struct Suggestion {
 ///
 /// revolute/cylindrical：绕轴转角 θ（弧度，主值 (−π, π]，零位由
 /// `a_ref`/`b_ref` 定义）；prismatic：沿轴位移 δ（长度）。两者都只依赖
-/// 返回的位姿，`drive` 收敛后该值即驱动目标。
+/// 返回的位姿，`drive` 收敛后该值即驱动目标。helical 的值为由轴向进给
+/// 确定圈数的连续转角（弧度），轴向位移可用 slide 通道读取。
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(
@@ -87,7 +88,7 @@ pub struct Suggestion {
 pub struct JointState {
     /// 对应的关节约束 id。
     pub constraint_id: u32,
-    /// "revolute" | "cylindrical" | "prismatic"
+    /// "revolute" | "cylindrical" | "prismatic" | "helical"
     pub joint_kind: String,
     /// 当前关节变量（弧度或长度），只由返回的位姿决定。
     pub value: f64,
@@ -119,7 +120,7 @@ pub struct Diagnostics {
     pub max_residual: Option<ConstraintResidual>,
     /// 机器可读的修复建议。
     pub suggestions: Vec<Suggestion>,
-    /// 关节变量状态（revolute/cylindrical/prismatic 各报一条）。
+    /// 关节变量状态（revolute/cylindrical/prismatic/helical 各报一条）。
     pub joints: Vec<JointState>,
     /// 雅可比条件数估计：`κ(J) = σ_max / σ_min(非零)`。
     /// 3D 取自局部旋转切空间、平移/旋转三元组尺度均衡后的终态雅可比；

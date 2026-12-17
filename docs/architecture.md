@@ -155,6 +155,7 @@ flowchart TD
 | `coaxial` 与轴关节 | 轴线位置相合且方向同向；反平行轴不能以零叉积冒充满足 |
 | `mate` | 两平面接触且法向相反；常规情况下保留面内两平移和绕法向旋转 |
 | `revolute` / `cylindrical` | 同轴基础上的旋转/轴移语义；旋转零位由体局部参考方向定义，drive 是绝对角目标 |
+| [`helical`](adr/0014-helical-joint.md) | 同轴并满足轴移 = 有符号导程 × 连续转角 / 2π。保留一个相对自由度，`rotation` 和 `slide` 指向同一目标，行程取两组边界的交集 |
 | `prismatic` | 同轴并锁定滚转；`a_ref`、`b_ref`、`roll` 必须同时提供，或同时省略并采用确定性参考和零滚转；drive 约束绝对轴向距离 |
 | `spherical` | 两个局部锚点在世界坐标重合 |
 | `transmission` | 两个不同转动副之间 `theta_b = ratio * theta_a`。普通求解按 `2π` 周期比较，`advance` 使用显式连续相位 |

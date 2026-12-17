@@ -227,7 +227,7 @@ pub fn validate_report(model: &Model, report: &SolveReport) -> Vec<String> {
     for joint in &diag.joints {
         if let Some(kind) = constraints.get(&joint.constraint_id) {
             let result = joint_value(**kind, &entities).and_then(|value| {
-                let error = if joint.joint_kind == "prismatic" {
+                let error = if matches!(joint.joint_kind.as_str(), "prismatic" | "helical") {
                     value - joint.value
                 } else {
                     angle_difference(value, joint.value)
@@ -280,6 +280,7 @@ fn joint_tag(kind: &ConstraintKind) -> Option<&'static str> {
     match kind {
         ConstraintKind::Revolute { .. } => Some("revolute"),
         ConstraintKind::Cylindrical { .. } => Some("cylindrical"),
+        ConstraintKind::Helical { .. } => Some("helical"),
         ConstraintKind::Prismatic { .. } => Some("prismatic"),
         _ => None,
     }
@@ -345,6 +346,7 @@ fn validate_model_domain(model: &Model, entities: &Entities) -> Vec<String> {
             | ConstraintKind::Coaxial { a, b, .. }
             | ConstraintKind::Revolute { a, b, .. }
             | ConstraintKind::Cylindrical { a, b, .. }
+            | ConstraintKind::Helical { a, b, .. }
             | ConstraintKind::Prismatic { a, b, .. }
             | ConstraintKind::Spherical { a, b, .. } => Some((a, b)),
             ConstraintKind::Fixed { a, sub: None } => {
@@ -462,6 +464,27 @@ fn check_constraint(
             b_axis,
             ..
         } => coaxial(entities, a, b, a_axis, b_axis, tol).map(|_| ()),
+        ConstraintKind::Helical {
+            a,
+            b,
+            a_axis,
+            b_axis,
+            a_ref,
+            b_ref,
+            lead,
+        } => {
+            let (pa, pb, axis) = coaxial(entities, a, b, a_axis, b_axis, tol)?;
+            let slide = dot(sub(pb, pa), axis);
+            let measured = theta(entities, a, b, a_axis, b_axis, a_ref, b_ref)?;
+            // Compare the reference directions against the fractional turn
+            // reconstructed from anchor separation, independent of the report.
+            let phase = TAU * ((slide % lead) / lead);
+            scalar(
+                angle_difference(measured, phase),
+                tol,
+                "螺旋副进给与转角不符",
+            )
+        }
         ConstraintKind::Revolute {
             a,
             b,
@@ -599,6 +622,24 @@ fn joint_value(kind: ConstraintKind, entities: &Entities) -> Result<f64, String>
             a_ref,
             b_ref,
         } => theta(entities, a, b, a_axis, b_axis, a_ref, b_ref),
+        ConstraintKind::Helical {
+            a,
+            b,
+            a_axis,
+            b_axis,
+            a_ref,
+            b_ref,
+            lead,
+        } => {
+            let measured = theta(entities, a, b, a_axis, b_axis, a_ref, b_ref)?;
+            let base = pose(entities, a)?;
+            let delta = sub(
+                point(pose(entities, b)?, array(b_axis.origin))?,
+                point(base, array(a_axis.origin))?,
+            );
+            let turns = dot(delta, direction(base, array(a_axis.direction))?) / lead;
+            Ok(measured + (turns - measured / TAU).round() * TAU)
+        }
         ConstraintKind::Prismatic {
             a,
             b,

@@ -2,7 +2,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const $ = id => document.getElementById(id);
-const {examples, gallery} = JSON.parse($('scenes').textContent);
+const {examples, gallery, helical} = JSON.parse($('scenes').textContent);
 $('gallery').hidden = !gallery;
 const world = new T.Scene(), camera = new T.OrthographicCamera(), view = $('viewport');
 const renderer = new T.WebGLRenderer({antialias:true, alpha:true});
@@ -322,6 +322,7 @@ function select(key) {
   for (const b of $('nav').children) b.setAttribute('aria-pressed',String(b.dataset.key===scene.key));
   $('title').textContent=scene.title;
   $('description').textContent=scene.description;
+  $('screwLab').hidden = !helical || !limits();
   $('note').textContent=scene.note;
   $('driver').textContent=scene.driverName+(limits()?'.slide':'');
   $('driveLegend').textContent=repair()?'扰动组':'驱动组';

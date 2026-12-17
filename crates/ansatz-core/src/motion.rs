@@ -365,6 +365,14 @@ impl State {
         if phases
             .iter()
             .any(|(id, v)| (v - self.phases[id]).abs() > FRAC_PI_2 + tol)
+            || report
+                .diagnostics
+                .joints
+                .iter()
+                .zip(&self.report.diagnostics.joints)
+                .any(|(new, old)| {
+                    new.joint_kind == "helical" && (new.value - old.value).abs() > FRAC_PI_2 + tol
+                })
         {
             return Err(StopReason::PhaseJump);
         }

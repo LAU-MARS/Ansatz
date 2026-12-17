@@ -19,6 +19,9 @@ use limits::{Key, Limits};
 
 pub(crate) const MAX_ROTATION: f64 = PI / 18.; // per accepted step, bodies and revolute joints
 const MAX_STEPS: u32 = 1024;
+// A full spindle stroke can span dozens of turns. Keep the same angular
+// resolution and bounded retries, granting only a longer accepted path.
+const MAX_HELICAL_STEPS: u32 = 4096;
 const MAX_TRIALS: u32 = 2048;
 const MAX_BACKTRACKS: u32 = 12;
 const MAX_LIMIT_REFINEMENTS: u32 = 28;
@@ -32,7 +35,7 @@ const MAX_LIMIT_REFINEMENTS: u32 = 28;
 )]
 pub struct JointLimit {
     pub joint_id: u32,
-    /// Required for cylindrical rotation or slide. Omit for scalar joints.
+    /// Required for cylindrical or helical rotation or slide. Omit for scalar joints.
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "Option::is_none")
@@ -186,22 +189,32 @@ fn invalid(reason: &str) -> SolveError {
 type Coordinates = BTreeMap<u32, f64>;
 
 fn phases(report: &IncrementalReport, previous: &Coordinates) -> Coordinates {
-    unwrap_angles(report, previous, "revolute")
+    unwrap_angles(report, previous, false)
 }
 
-fn unwrap_angles(report: &IncrementalReport, previous: &Coordinates, kind: &str) -> Coordinates {
+fn named_phases(report: &IncrementalReport, previous: &Coordinates) -> Coordinates {
+    unwrap_angles(report, previous, true)
+}
+
+fn unwrap_angles(report: &IncrementalReport, previous: &Coordinates, named: bool) -> Coordinates {
     report
         .joints
         .iter()
-        .filter(|j| j.joint_kind == kind)
-        .map(|j| {
+        .filter_map(|j| {
             let id = j.constraint_id;
-            (
-                id,
-                previous
-                    .get(&id)
-                    .map_or(j.value, |&p| lift_near(j.value, p)),
-            )
+            // The helical angle already includes the turn number measured
+            // from the axial offset. Re-lifting it would hide full-turn jumps.
+            if named && j.joint_kind == "helical" {
+                return Some((id, j.value));
+            }
+            (j.joint_kind == if named { "cylindrical" } else { "revolute" }).then(|| {
+                (
+                    id,
+                    previous
+                        .get(&id)
+                        .map_or(j.value, |&p| lift_near(j.value, p)),
+                )
+            })
         })
         .collect()
 }
@@ -274,9 +287,10 @@ pub struct MotionSession {
     limits: Limits,
     locks: Vec<crate::incremental::Boundary>,
     angles: Coordinates,
-    // Keep cylinder turns across passive motion without accepting the
+    // Keep cylinder and screw turns across passive motion without accepting the
     // ambiguous unqualified ID as a revolute drive or travel limit.
-    cylinder_angles: Coordinates,
+    named_angles: Coordinates,
+    helical_leads: BTreeMap<u32, f64>,
     tolerance: f64,
 }
 
@@ -304,10 +318,23 @@ impl MotionSession {
         let report = assembly.snapshot();
         let angles = phases(&report, &Coordinates::new());
         let graph = Linkages::new(&input.model, &assembly);
+        let helical_leads = input
+            .model
+            .constraints
+            .iter()
+            .filter_map(|c| {
+                if let crate::ConstraintKind::Helical { lead, .. } = c.kind {
+                    Some((c.id, lead))
+                } else {
+                    None
+                }
+            })
+            .collect();
         Ok(Self {
             assembly,
             graph,
-            cylinder_angles: unwrap_angles(&report, &Coordinates::new(), "cylindrical"),
+            helical_leads,
+            named_angles: named_phases(&report, &Coordinates::new()),
             reference: report.entities,
             selected: None,
             started: false,
@@ -378,7 +405,7 @@ impl MotionSession {
                 let branches = rings.states(&report.entities, tol);
                 if branches.iter().map(|b| b.side).ne(sides.iter().copied())
                     || !matches!(limits::violations(&self.limits,report,&next,
-                        &unwrap_angles(report,&Coordinates::new(),"cylindrical"),tol),Ok(h) if h.is_empty())
+                        &named_phases(report, &Coordinates::new()),tol),Ok(h) if h.is_empty())
                 {
                     return false;
                 }
@@ -390,7 +417,7 @@ impl MotionSession {
         })?;
         self.angles = next;
         self.started = true;
-        self.cylinder_angles = unwrap_angles(&report, &Coordinates::new(), "cylindrical");
+        self.named_angles = named_phases(&report, &Coordinates::new());
         self.selected = Some(report.entities.clone());
         let mut report = report;
         report.dof_with_locks = self.assembly.dof_with_locks(&self.locks);
@@ -429,7 +456,7 @@ impl MotionSession {
 
     pub fn coordinate_value(&self, id: u32, channel: Coordinate) -> Result<f64, SolveError> {
         if channel == Coordinate::Rotation {
-            if let Some(&value) = self.cylinder_angles.get(&id) {
+            if let Some(&value) = self.named_angles.get(&id) {
                 return Ok(value);
             }
         }
@@ -492,12 +519,14 @@ impl MotionSession {
             coordinate(&report, &self.angles, id)
                 .ok_or_else(|| invalid("Unknown tracking drive."))?
         };
-        let goal = self
-            .limits
-            .get(&(id, channel))
-            .map_or(target, |l| l.bound.clamp(target));
+        let lead = self.helical_leads.get(&id).copied();
+        let (goal, limiting_axis) = limits::target(&self.limits, (id, channel), target, lead);
         let distance = goal - start;
-        let step = if channel.is_some_and(Coordinate::angular) || self.angles.contains_key(&id) {
+        let step = if let (Some(lead), Some(Coordinate::Slide)) = (lead, channel) {
+            // Slide must be sampled by angle too. A whole turn is invisible
+            // in a rigid body's endpoint orientation.
+            (lead.abs() / 72.).min(1.)
+        } else if channel.is_some_and(Coordinate::angular) || self.angles.contains_key(&id) {
             PI / 36.
         } else {
             1.
@@ -528,7 +557,7 @@ impl MotionSession {
             .coordinate_rings(id, channel, &self.reference, self.tolerance);
         let stop = if let Some(rings) = rings {
             result.branches = rings.states(&result.report.entities, self.tolerance);
-            if !distance.is_finite() || count > MAX_STEPS as f64 {
+            if !distance.is_finite() || count > self.step_budget(id) as f64 {
                 Some(TrackingStop::Budget)
             } else if let Some(path) = (distance.abs() > self.tolerance * 32.
                 && (matches!(channel, Some(Coordinate::Slide | Coordinate::Rotation))
@@ -561,7 +590,7 @@ impl MotionSession {
         result.stopped = stop.or_else(|| {
             if goal != target {
                 result.blocking_joint = Some(id);
-                result.blocking_coordinate = channel;
+                result.blocking_coordinate = limiting_axis;
                 Some(TrackingStop::JointLimit)
             } else {
                 None
@@ -592,6 +621,14 @@ impl MotionSession {
         Ok(result)
     }
 
+    fn step_budget(&self, id: u32) -> u32 {
+        if self.helical_leads.contains_key(&id) {
+            MAX_HELICAL_STEPS
+        } else {
+            MAX_STEPS
+        }
+    }
+
     fn follow(
         &mut self,
         out: &mut TrackedReport,
@@ -602,20 +639,33 @@ impl MotionSession {
         accept: &mut impl FnMut(f64, &IncrementalReport, &[BranchState]),
     ) -> Result<Option<TrackingStop>, SolveError> {
         let key = (id, out.coordinate);
+        let max_steps = self.step_budget(id);
+        let max_trials = MAX_TRIALS + (max_steps - MAX_STEPS);
         let tol = self.tolerance.min(1e-7);
         // Count unsuccessful numerical reductions across the request, even
         // when each nominal substep made a little progress. Keep the distinct
         // bisection budget for verified travel limits.
         let mut numerical_retries = 0;
+        // A small translation on a carriage may rotate a passive screw many
+        // turns. Preserve the reduced stride instead of retrying the entire
+        // remaining travel after each accepted substep.
+        let mut stride = f64::INFINITY;
+        let next_trial = |from: f64, to: f64, cap: f64| {
+            if (to - from).abs() > cap {
+                from + cap.copysign(to - from)
+            } else {
+                to
+            }
+        };
         for nominal in self.history.targets(key, out.applied, goal, step, tol) {
             let retries_before = out.retries;
-            let mut trial = nominal;
+            let mut trial = next_trial(out.applied, nominal, stride);
             let mut boundary: Option<(f64, Key)> = None;
             let mut confirming: Option<Key> = None;
             let mut halvings = 0;
             loop {
-                if out.steps + out.retries >= MAX_TRIALS
-                    || out.steps >= MAX_STEPS
+                if out.steps + out.retries >= max_trials
+                    || out.steps >= max_steps
                     || numerical_retries >= 4 * MAX_BACKTRACKS
                     || out.retries - retries_before >= 4 * MAX_BACKTRACKS
                 {
@@ -644,7 +694,7 @@ impl MotionSession {
                             report,
                             rings,
                             &self.angles,
-                            &self.cylinder_angles,
+                            &self.named_angles,
                             &self.limits,
                             self.tolerance,
                         );
@@ -668,8 +718,7 @@ impl MotionSession {
                         }
                         self.history
                             .accepted(key, out.applied, trial, previous, tol);
-                        self.cylinder_angles =
-                            unwrap_angles(&report, &self.cylinder_angles, "cylindrical");
+                        self.named_angles = named_phases(&report, &self.named_angles);
                         self.angles = next;
                         out.max_rotation = out.max_rotation.max(rotation);
                         out.steps += 1;
@@ -692,7 +741,10 @@ impl MotionSession {
                                 return Ok(Some(TrackingStop::JointLimit));
                             }
                         } else {
-                            trial = nominal;
+                            trial = next_trial(out.applied, nominal, stride);
+                            if trial == out.applied {
+                                return Ok(Some(TrackingStop::StepTooLarge));
+                            }
                             halvings = 0;
                         }
                     }
@@ -711,11 +763,7 @@ impl MotionSession {
                                     .value(
                                         &report,
                                         &phases(&report, &self.angles),
-                                        &unwrap_angles(
-                                            &report,
-                                            &self.cylinder_angles,
-                                            "cylindrical",
-                                        ),
+                                        &named_phases(&report, &self.named_angles),
                                     )
                                     .is_some_and(|v| {
                                         (v - guard.bound.clamp(v)).abs() > self.tolerance
@@ -727,17 +775,13 @@ impl MotionSession {
                             let travel = &self.limits[&joint];
                             let limit = &travel.bound;
                             if let Some(current) =
-                                travel.value(&out.report, &self.angles, &self.cylinder_angles)
+                                travel.value(&out.report, &self.angles, &self.named_angles)
                             {
                                 let next = travel
                                     .value(
                                         &report,
                                         &phases(&report, &self.angles),
-                                        &unwrap_angles(
-                                            &report,
-                                            &self.cylinder_angles,
-                                            "cylindrical",
-                                        ),
+                                        &named_phases(&report, &self.named_angles),
                                     )
                                     .unwrap_or(current);
                                 if (next < current
@@ -780,6 +824,18 @@ impl MotionSession {
                             out.blocking_coordinate = blocker.and_then(|k| k.1);
                             return Ok(Some(reason));
                         }
+                        if reason == TrackingStop::StepTooLarge
+                            && boundary.is_none()
+                            && report.joints.iter().any(|j| {
+                                j.joint_kind == "helical"
+                                    && self
+                                        .named_angles
+                                        .get(&j.constraint_id)
+                                        .is_some_and(|v| (j.value - v).abs() > MAX_ROTATION)
+                            })
+                        {
+                            stride = stride.min((half - out.applied).abs());
+                        }
                         trial = half;
                     }
                 }
@@ -793,7 +849,7 @@ impl MotionSession {
         to: &IncrementalReport,
         rings: &Rings,
         angles: &Coordinates,
-        cylinders: &Coordinates,
+        named: &Coordinates,
         limits: &Limits,
         tolerance: f64,
     ) -> Result<(Coordinates, f64), (TrackingStop, Option<Key>)> {
@@ -812,9 +868,9 @@ impl MotionSession {
         {
             return Err((TrackingStop::StepTooLarge, None));
         }
-        let lifted = unwrap_angles(to, cylinders, "cylindrical");
+        let lifted = named_phases(to, named);
         if lifted.iter().any(|(id, v)| {
-            cylinders
+            named
                 .get(id)
                 .is_some_and(|prev| (v - prev).abs() > MAX_ROTATION)
         }) {

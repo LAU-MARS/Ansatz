@@ -93,7 +93,7 @@
           "format": "double"
         },
         "value": {
-          "description": "Measured pose, lifted near the requested turn for angular drives.",
+          "description": "Measured pose. A screw's winding comes from the axial displacement.\nOther angular coordinates are lifted near the requested turn.",
           "type": "number",
           "format": "double"
         }
@@ -488,7 +488,7 @@
       ]
     },
     "JointState": {
-      "description": "关节变量的当前值（按关节约束逐个报告，机器人学的一等公民）。\n\nrevolute/cylindrical：绕轴转角 θ（弧度，主值 (−π, π]，零位由\n`a_ref`/`b_ref` 定义）；prismatic：沿轴位移 δ（长度）。两者都只依赖\n返回的位姿，`drive` 收敛后该值即驱动目标。",
+      "description": "关节变量的当前值（按关节约束逐个报告，机器人学的一等公民）。\n\nrevolute/cylindrical：绕轴转角 θ（弧度，主值 (−π, π]，零位由\n`a_ref`/`b_ref` 定义）；prismatic：沿轴位移 δ（长度）。两者都只依赖\n返回的位姿，`drive` 收敛后该值即驱动目标。helical 的值为由轴向进给\n确定圈数的连续转角（弧度），轴向位移可用 slide 通道读取。",
       "type": "object",
       "properties": {
         "constraint_id": {
@@ -501,7 +501,7 @@
           "type": "string"
         },
         "joint_kind": {
-          "description": "\"revolute\" | \"cylindrical\" | \"prismatic\"",
+          "description": "\"revolute\" | \"cylindrical\" | \"prismatic\" | \"helical\"",
           "type": "string"
         },
         "value": {

@@ -1,5 +1,5 @@
-//! Qualified cylindrical travel and scalar travel share the same guard.
-//! The key includes the channel so a slide can never clamp a rotation.
+//! A cylinder has independent channels. On a screw the two travel intervals
+//! bound the same freedom and the tighter one applies, in its original units.
 use super::*;
 use crate::incremental::Boundary;
 use crate::{assembly::coordinate::Drive, ConstraintKind};
@@ -16,12 +16,12 @@ impl Travel {
         &self,
         report: &IncrementalReport,
         angles: &Coordinates,
-        cylinders: &Coordinates,
+        named: &Coordinates,
     ) -> Option<f64> {
         let id = self.bound.joint_id;
         match self.bound.coordinate {
             None => coordinate(report, angles, id),
-            Some(Coordinate::Rotation) => cylinders.get(&id).copied(),
+            Some(Coordinate::Rotation) => named.get(&id).copied(),
             Some(Coordinate::Slide) => {
                 let d = self.slide?;
                 let body = |id| {
@@ -60,8 +60,16 @@ pub(super) fn collect(model: &Model, bounds: Vec<JointLimit>) -> Result<Limits, 
             let joint = model
                 .constraints
                 .iter()
-                .find(|c| c.id == key.0 && matches!(c.kind, ConstraintKind::Cylindrical { .. }))
-                .ok_or_else(|| invalid("Named travel limits require a cylinder."))?;
+                .find(|c| {
+                    c.id == key.0
+                        && matches!(
+                            c.kind,
+                            ConstraintKind::Cylindrical { .. } | ConstraintKind::Helical { .. }
+                        )
+                })
+                .ok_or_else(|| {
+                    invalid("Named travel limits require a cylindrical or helical joint.")
+                })?;
             let d = Drive::new(joint, axis, 0.)?;
             if axis == Coordinate::Slide {
                 slide = Some(d);
@@ -72,17 +80,56 @@ pub(super) fn collect(model: &Model, bounds: Vec<JointLimit>) -> Result<Limits, 
     Ok(limits)
 }
 
+/// Project the peer interval into the requested units. Keep the exact
+/// requested value inside the interval, including for negative leads.
+pub(super) fn target(
+    limits: &Limits,
+    (id, axis): Key,
+    requested: f64,
+    lead: Option<f64>,
+) -> (f64, Option<Coordinate>) {
+    use crate::assembly::{screw_angle, screw_slide};
+    let goal = limits
+        .get(&(id, axis))
+        .map_or(requested, |l| l.bound.clamp(requested));
+    let Some(lead) = lead else {
+        return (goal, axis);
+    };
+    let (peer, convert): (_, fn(f64, f64) -> f64) = match axis {
+        Some(Coordinate::Slide) => (Coordinate::Rotation, screw_slide),
+        Some(Coordinate::Rotation) => (Coordinate::Slide, screw_angle),
+        _ => return (goal, axis),
+    };
+    let Some(travel) = limits.get(&(id, Some(peer))) else {
+        return (goal, axis);
+    };
+    let mut projected = travel.bound;
+    projected.min = projected.min.map(|x| convert(x, lead));
+    projected.max = projected.max.map(|x| convert(x, lead));
+    if lead < 0. {
+        core::mem::swap(&mut projected.min, &mut projected.max);
+    }
+    let clipped = projected.clamp(goal);
+    if clipped == goal {
+        (goal, axis)
+    } else {
+        (clipped, Some(peer))
+    }
+}
+
 pub(super) fn violations(
     limits: &Limits,
     report: &IncrementalReport,
     angles: &Coordinates,
-    cylinders: &Coordinates,
+    named: &Coordinates,
     tol: f64,
 ) -> Result<Vec<Boundary>, SolveError> {
     let mut hits = Vec::new();
     for (&(id, axis), travel) in limits {
-        let value = travel.value(report, angles, cylinders).ok_or_else(|| {
-            invalid("Travel limits require a scalar joint or qualified cylinder.")
+        let value = travel.value(report, angles, named).ok_or_else(|| {
+            invalid(
+                "Travel limits require a scalar joint or qualified cylindrical or helical joint.",
+            )
         })?;
         let clamped = travel.bound.clamp(value);
         if (value - clamped).abs() > tol {
@@ -106,8 +153,8 @@ pub(super) fn admit(
         return Err(invalid("Tracking requires a converged initial assembly."));
     }
     let angles = phases(&report, &Coordinates::new());
-    let cylinders = unwrap_angles(&report, &Coordinates::new(), "cylindrical");
-    let hits = violations(limits, &report, &angles, &cylinders, tol)?;
+    let named = named_phases(&report, &Coordinates::new());
+    let hits = violations(limits, &report, &angles, &named, tol)?;
     if hits.is_empty() {
         return Ok(assembly);
     }
@@ -140,7 +187,7 @@ pub(super) fn admit(
             limits,
             &candidate,
             &phases(&candidate, &Coordinates::new()),
-            &unwrap_angles(&candidate, &Coordinates::new(), "cylindrical"),
+            &named_phases(&candidate, &Coordinates::new()),
             tol,
         )?;
         if other.is_empty() {

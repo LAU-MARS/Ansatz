@@ -312,6 +312,13 @@ impl Groups {
                 a_axis,
                 b_axis,
             }
+            | Kind::Helical {
+                a,
+                b,
+                a_axis,
+                b_axis,
+                ..
+            }
             | Kind::Cylindrical {
                 a,
                 b,
@@ -496,6 +503,7 @@ fn can_propagate(kind: &Kind) -> bool {
         kind,
         Kind::Revolute { .. }
             | Kind::Prismatic { .. }
+            | Kind::Helical { .. }
             | Kind::Cylindrical { .. }
             | Kind::Mate { .. }
             | Kind::Coaxial { .. }
@@ -749,6 +757,7 @@ impl CompiledAssembly {
                     Kind::Mate { a, b, .. }
                     | Kind::Revolute { a, b, .. }
                     | Kind::Prismatic { a, b, .. }
+                    | Kind::Helical { a, b, .. }
                     | Kind::Cylindrical { a, b, .. }
                     | Kind::Spherical { a, b, .. }
                     | Kind::Coaxial { a, b, .. }
@@ -818,6 +827,7 @@ impl CompiledAssembly {
                     Kind::Revolute { .. }
                         | Kind::Prismatic { .. }
                         | Kind::Spherical { .. }
+                        | Kind::Helical { .. }
                         | Kind::Cylindrical { .. }
                         | Kind::Mate { .. }
                 ) {
@@ -922,7 +932,8 @@ impl CompiledAssembly {
         self.drive_checked(constraint_id, None, target, None, None, |_| true)
     }
 
-    /// Set one scalar coordinate. Targets persist independently until recompile.
+    /// Set one scalar coordinate. Helical slide and rotation address a single
+    /// freedom, so switching units replaces the previous target on that joint.
     pub fn drive_coordinate(
         &mut self,
         id: u32,
@@ -1007,6 +1018,12 @@ impl CompiledAssembly {
             ..Default::default()
         };
         let previous_target = if let Some(coordinate) = channel {
+            if matches!(joint.kind, Kind::Helical { .. }) {
+                // Work only on the trial component. An unsuccessful change
+                // must leave the preceding drive and its units intact.
+                part.drives
+                    .retain(|d| d.id != constraint_id || d.coordinate == coordinate);
+            }
             // At an exact half-turn all defined twists must also be
             // half-turns. Never approximate an undefined coordinate by
             // solving just inside the residual tolerance.

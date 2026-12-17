@@ -61,7 +61,9 @@ impl CompiledAssembly {
         let mut base = self.components[index].clone();
         let joint = base.core.iter_mut().find(|c| c.id == id)?;
         let measured = if let Some(axis) = channel {
-            base.drives.retain(|d| d.id != id || d.coordinate != axis);
+            let screw = matches!(joint.kind, Kind::Helical { .. });
+            base.drives
+                .retain(|d| d.id != id || (!screw && d.coordinate != axis));
             self.coordinate_value(id, axis).ok()?
         } else {
             *target_mut(joint)? = None;

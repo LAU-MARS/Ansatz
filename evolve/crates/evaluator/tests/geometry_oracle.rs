@@ -51,7 +51,7 @@ fn complete_report(model: &Value) -> Value {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|c| matches!(c["kind"]["type"].as_str(),Some("revolute"|"cylindrical"|"prismatic")))
+        .filter(|c| matches!(c["kind"]["type"].as_str(),Some("revolute"|"cylindrical"|"prismatic"|"helical")))
         .map(|c| json!({"constraint_id":c["id"],"joint_kind":c["kind"]["type"],"value":0.0,"human_message":"fixture"}))
         .collect();
     json!({"outcome":"converged","entities":entities,"diagnostics":{
@@ -75,6 +75,22 @@ fn accepted(model: &Value, report: &Value) {
 fn rejected(model: &Value, report: &Value, needle: &str) {
     let errors = check(model, report).expect_err("dishonest report passed the oracle");
     assert!(errors.iter().any(|e| e.contains(needle)), "{errors:?}");
+}
+
+#[test]
+fn screw_motion_needs_the_correct_feed_and_turn_count() {
+    let mut kind = joint_kind("helical");
+    kind["lead"] = json!(-0.15);
+    let m = model(kind);
+    let mut r = complete_report(&m);
+    r["entities"][1] = rigid(2, [0., 0., -0.15 * 3.25], [0., 0., FRAC_PI_2]);
+    r["diagnostics"]["joints"][0]["value"] = json!(3.25 * TAU);
+    accepted(&m, &r);
+    let mut wrong_turn = r.clone();
+    wrong_turn["diagnostics"]["joints"][0]["value"] = json!(FRAC_PI_2);
+    rejected(&m, &wrong_turn, "报告关节变量");
+    r["entities"][1]["geometry"]["pose"]["translation"]["z"] = json!(-0.45);
+    rejected(&m, &r, "螺旋副进给");
 }
 
 #[test]

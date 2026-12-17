@@ -162,6 +162,7 @@ def run(folder):
             if key == "drift":
                 check_drift(page, sample)
             elif key == "limits":
+                assert page.locator("#screwLab").is_visible() == (folder / "helical.html").is_file()
                 check_limits(page)
             elif key == "branch":
                 check_branch(page, sample)

@@ -1,5 +1,5 @@
 //! 3D 装配约束求解：6-DOF 刚体（Rigid3）的 mate / coaxial / distance / angle /
-//! fixed，以及关节族（revolute / cylindrical / prismatic / spherical）与传动耦合。
+//! fixed，以及关节族（revolute / cylindrical / helical / prismatic / spherical）与传动耦合。
 //!
 //! 数值内核：**Levenberg–Marquardt**，步长用 SVD 阻尼伪逆（`linalg`，分解本体
 //! 由 nalgebra 提供），解析雅可比（SO(3) 三维局部切空间增量）。
@@ -15,6 +15,7 @@
 //! 残差定义（世界系，n/d 均为单位化）：
 //! - mate：`[dot(pA−pB, nB); nA+nB]`（4 行，秩 3）
 //! - coaxial：`[dA−dB; (pA−pB)×dB]`（6 行，秩 4，同向）
+//! - helical：同轴 + `wrap(θ − 2πδ/lead)`（7 行，秩 5）
 //! - distance：`‖PA−PB‖ − v`（1 行，锚点间距）
 //! - angle：真实夹角减目标；0/π 用方向对齐向量（避免端点秩退化）。
 //! - fixed：结构性消参（0 行）；同一刚体重复 fixed 直接报冗余。
@@ -31,6 +32,56 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use coordinate::Drive;
+use core::f64::consts::TAU;
+
+/// Signed radians and model lengths. Divide before multiplying to avoid
+/// overflowing the intermediate product for large motions or leads.
+pub(crate) fn screw_angle(slide: f64, lead: f64) -> f64 {
+    (slide / lead) * TAU
+}
+
+pub(crate) fn screw_slide(angle: f64, lead: f64) -> f64 {
+    (angle / TAU) * lead
+}
+
+/// Reduce the axial coordinate *before* scaling to radians, retaining
+/// sub-turn accuracy even if the turn count is very large.
+fn screw_phase(slide: f64, lead: f64) -> f64 {
+    screw_angle(libm::fmod(slide, lead), lead)
+}
+
+/// The measured angle supplies the fractional turn. Only its winding number
+/// comes from the slide, even for a report on an unsatisfied model.
+fn screw_winding(id: u32, theta: f64, slide: f64, lead: f64) -> Result<f64, SolveError> {
+    let angle = lift_near(theta, screw_angle(slide, lead));
+    if angle.is_finite() {
+        Ok(angle)
+    } else {
+        Err(SolveError::InvalidModel {
+            reason: format!("螺旋副 {id} 的多圈角度溢出，请检查导程与轴向位移。"),
+        })
+    }
+}
+
+/// Extra relation imposed on the two coaxial freedoms.
+#[derive(Clone, Copy)]
+enum AxialLaw {
+    Cylindrical,
+    Revolute { offset: f64 },
+    Prismatic { roll: f64 },
+    Helical { lead: f64 },
+}
+
+impl AxialLaw {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Cylindrical => "cylindrical",
+            Self::Revolute { .. } => "revolute",
+            Self::Prismatic { .. } => "prismatic",
+            Self::Helical { .. } => "helical",
+        }
+    }
+}
 
 /// 一个刚体在求解器中的槽位。
 struct BodySlot {
@@ -87,17 +138,11 @@ enum BlockDesc {
     Fixed {
         cid: u32,
     },
-    /// 关节块（revolute / cylindrical / prismatic）：coaxial 行 + 可选的
-    /// 轴向间距行（revolute）/ 滚转角行（prismatic）/ 驱动行。
+    /// 关节块：同轴行 + 可选的关节关系行、驱动行。
     Joint {
         cid: u32,
-        /// "revolute" | "cylindrical" | "prismatic"
-        jk: &'static str,
+        law: AxialLaw,
         m: JointCtx,
-        /// revolute：轴向锚点间距目标。
-        offset: f64,
-        /// prismatic 有向滚转锁定：(a_ref, b_ref, roll)。
-        roll: Option<([f64; 3], [f64; 3], f64)>,
         /// 驱动目标（绝对关节变量）。
         drive: Option<f64>,
     },
@@ -178,12 +223,9 @@ impl BlockDesc {
             BlockDesc::Angle { value, .. } if *value == 0.0 || *value == core::f64::consts::PI => 3,
             BlockDesc::Distance { .. } | BlockDesc::Angle { .. } => 1,
             BlockDesc::Fixed { .. } => 0,
-            BlockDesc::Joint {
-                jk, roll, drive, ..
-            } => {
-                6 + if *jk == "revolute" { 1 } else { 0 }
-                    + if roll.is_some() { 1 } else { 0 }
-                    + if drive.is_some() { 1 } else { 0 }
+            BlockDesc::Joint { law, drive, .. } => {
+                6 + usize::from(!matches!(law, AxialLaw::Cylindrical))
+                    + usize::from(drive.is_some())
             }
             BlockDesc::Spherical { .. } => 3,
             BlockDesc::Transmission { .. } => 1,
@@ -198,7 +240,7 @@ impl BlockDesc {
             BlockDesc::Distance { .. } => "distance",
             BlockDesc::Angle { .. } => "angle",
             BlockDesc::Fixed { .. } => "fixed",
-            BlockDesc::Joint { jk, .. } => jk,
+            BlockDesc::Joint { law, .. } => law.name(),
             BlockDesc::Spherical { .. } => "spherical",
             BlockDesc::Transmission { .. } => "transmission",
         }
@@ -428,10 +470,10 @@ fn prepare(
                 let m = joint_ctx(c.id, sa, sb, a_axis, b_axis, a_ref, b_ref)?;
                 BlockDesc::Joint {
                     cid: c.id,
-                    jk: "revolute",
+                    law: AxialLaw::Revolute {
+                        offset: offset.unwrap_or(0.0),
+                    },
                     m,
-                    offset: offset.unwrap_or(0.0),
-                    roll: None,
                     drive: drive.map(angle_pi),
                 }
             }
@@ -442,15 +484,25 @@ fn prepare(
                 b_axis,
                 a_ref,
                 b_ref,
+            }
+            | ConstraintKind::Helical {
+                a,
+                b,
+                a_axis,
+                b_axis,
+                a_ref,
+                b_ref,
+                ..
             } => {
                 let (sa, sb) = two_slots(c, *a, *b, &find_slot)?;
                 let m = joint_ctx(c.id, sa, sb, a_axis, b_axis, a_ref, b_ref)?;
                 BlockDesc::Joint {
                     cid: c.id,
-                    jk: "cylindrical",
+                    law: match c.kind {
+                        ConstraintKind::Helical { lead, .. } => AxialLaw::Helical { lead },
+                        _ => AxialLaw::Cylindrical,
+                    },
                     m,
-                    offset: 0.0,
-                    roll: None,
                     drive: None,
                 }
             }
@@ -466,7 +518,7 @@ fn prepare(
             } => {
                 let (sa, sb) = two_slots(c, *a, *b, &find_slot)?;
                 let m = joint_ctx(c.id, sa, sb, a_axis, b_axis, a_ref, b_ref)?;
-                let roll_data = match (a_ref, b_ref, roll) {
+                let roll = match (a_ref, b_ref, roll) {
                     (Some(_), Some(_), Some(v)) => {
                         if !(0.0..=core::f64::consts::PI).contains(v) {
                             return Err(SolveError::InvalidModel {
@@ -476,9 +528,9 @@ fn prepare(
                                 ),
                             });
                         }
-                        Some((m.ref_a, m.ref_b, *v))
+                        *v
                     }
-                    (None, None, None) => Some((m.ref_a, m.ref_b, 0.0)),
+                    (None, None, None) => 0.0,
                     _ => {
                         return Err(SolveError::InvalidModel {
                             reason: format!(
@@ -490,10 +542,8 @@ fn prepare(
                 };
                 BlockDesc::Joint {
                     cid: c.id,
-                    jk: "prismatic",
+                    law: AxialLaw::Prismatic { roll },
                     m,
-                    offset: 0.0,
-                    roll: roll_data,
                     drive: *drive,
                 }
             }
@@ -869,7 +919,7 @@ fn solve_report(
             action: Action::AddConstraint { dof_remaining },
             human_message: format!(
                 "装配体还有 {dof_remaining} 个自由度未被约束。可用的 3D 装配约束：\
-                 fixed 消去 6 个、revolute / prismatic 各消去 5 个、coaxial / cylindrical \
+                 fixed 消去 6 个、revolute / prismatic / helical 各消去 5 个、coaxial / cylindrical \
                  各消去 4 个、mate / spherical 各消去 3 个；distance / angle 的贡献需按目标和位形判断；\
                  关节上的 drive 再消去 1 个。"
             ),
@@ -878,25 +928,28 @@ fn solve_report(
 
     let mut joints: Vec<crate::report::JointState> = Vec::new();
     for block in &blocks {
-        let BlockDesc::Joint {
-            cid, jk, m, drive, ..
-        } = block
-        else {
+        let BlockDesc::Joint { cid, law, m, drive } = block else {
             continue;
         };
         let (ba, bb) = (bodies_now(&x, &slots, m.a), bodies_now(&x, &slots, m.b));
-        let value = if *jk == "prismatic" {
+        let jk = law.name();
+        let mut value = if matches!(law, AxialLaw::Prismatic { .. }) {
             measure_delta(&ba, &bb, m.p_a, m.d_a, m.p_b).0
         } else {
             measure_theta(&ba, &bb, m.d_a, m.ref_a, m.ref_b).0
         };
-        let drive_note = match drive {
-            Some(t) => format!("；驱动目标 {t:e}"),
-            None => String::new(),
+        let drive_note = match (law, drive) {
+            (AxialLaw::Helical { lead }, _) => {
+                let slide = measure_delta(&ba, &bb, m.p_a, m.d_a, m.p_b).0;
+                value = screw_winding(*cid, value, slide, *lead)?;
+                format!(" 弧度，轴向位移 {slide:e}")
+            }
+            (_, Some(t)) => format!("；驱动目标 {t:e}"),
+            _ => String::new(),
         };
         joints.push(crate::report::JointState {
             constraint_id: *cid,
-            joint_kind: (*jk).into(),
+            joint_kind: jk.into(),
             value,
             human_message: format!("关节 {cid}（{jk}）的当前变量为 {value:e}{drive_note}。"),
         });
@@ -1002,6 +1055,15 @@ fn block_satisfied(x: &[f64], slots: &[BodySlot], block: &BlockDesc, r: &[f64], 
     }
     if !r.iter().all(|v| v.is_finite() && v.abs() <= tol) {
         return false;
+    }
+    // The helical phase and its non-periodic actuator can each be off by
+    // one tolerance. Verify the requested angle itself from the rigid poses.
+    if let BlockDesc::Actuator { a, b, drive } = block {
+        if drive.screw_rotation() {
+            return drive
+                .value(&bodies_now(x, slots, *a), &bodies_now(x, slots, *b))
+                .is_ok_and(|angle| (angle - drive.target).abs() <= tol);
+        }
     }
     if let BlockDesc::Angle {
         a,
@@ -1484,10 +1546,8 @@ fn eval(x: &[f64], slots: &[BodySlot], blocks: &[BlockDesc]) -> (Vec<f64>, Vec<f
             }
             BlockDesc::Joint {
                 cid: _,
-                jk,
+                law,
                 ref m,
-                offset,
-                ref roll,
                 drive,
             } => {
                 // ── 行 0..6：coaxial 行（同轴 + 横向偏移）──
@@ -1499,7 +1559,7 @@ fn eval(x: &[f64], slots: &[BodySlot], blocks: &[BlockDesc]) -> (Vec<f64>, Vec<f
                 );
                 let mut rr = row + 6;
                 // ── revolute：轴向间距行 r = (pA_w − pB_w)·n − offset ──
-                if jk == "revolute" {
+                if let AxialLaw::Revolute { offset } = law {
                     let dp = v3::sub(pa_w, pb_w);
                     let n_w = da_w;
                     r[rr] = v3::dot(dp, n_w) - offset;
@@ -1518,10 +1578,10 @@ fn eval(x: &[f64], slots: &[BodySlot], blocks: &[BlockDesc]) -> (Vec<f64>, Vec<f
                     rr += 1;
                 }
                 // Signed roll has a nonzero derivative at the usual zero lock.
-                if let Some((ra, rb, target)) = roll.as_ref() {
+                if let AxialLaw::Prismatic { roll } = law {
                     let (theta, ga, gb) =
-                        measure_theta(&bodies[m.a], &bodies[m.b], m.d_a, *ra, *rb);
-                    r[rr] = angle_pi(theta - target);
+                        measure_theta(&bodies[m.a], &bodies[m.b], m.d_a, m.ref_a, m.ref_b);
+                    r[rr] = angle_pi(theta - roll);
                     if let Some(off) = slots[m.a].param_off {
                         write_row(&mut j, n, rr, off + 3, ga);
                     }
@@ -1530,9 +1590,26 @@ fn eval(x: &[f64], slots: &[BodySlot], blocks: &[BlockDesc]) -> (Vec<f64>, Vec<f
                     }
                     rr += 1;
                 }
+                // A full turn preserves orientation but advances the shaft
+                // by one signed lead. The wrapped phase error is continuous
+                // across a full turn. Its local derivative is dθ − (2π/L)dδ.
+                if let AxialLaw::Helical { lead } = law {
+                    let (a, b) = (&bodies[m.a], &bodies[m.b]);
+                    let (theta, ga, gb) = measure_theta(a, b, m.d_a, m.ref_a, m.ref_b);
+                    let (slide, da, db) = measure_delta(a, b, m.p_a, m.d_a, m.p_b);
+                    r[rr] = angle_pi(theta - screw_phase(slide, lead));
+                    let factor = -TAU / lead;
+                    for (i, g, (gt, gw)) in [(m.a, ga, da), (m.b, gb, db)] {
+                        if let Some(off) = slots[i].param_off {
+                            write_row(&mut j, n, rr, off, v3::scale(gt, factor));
+                            write_row(&mut j, n, rr, off + 3, v3::add(g, v3::scale(gw, factor)));
+                        }
+                    }
+                    rr += 1;
+                }
                 // ── 驱动行：绝对关节变量到目标 ──
                 if let Some(target) = drive.as_ref() {
-                    if jk == "prismatic" {
+                    if matches!(law, AxialLaw::Prismatic { .. }) {
                         let (delta, (gat, gaw), (gbt, gbw)) =
                             measure_delta(&bodies[m.a], &bodies[m.b], m.p_a, m.d_a, m.p_b);
                         r[rr] = delta - target;
@@ -1557,7 +1634,7 @@ fn eval(x: &[f64], slots: &[BodySlot], blocks: &[BlockDesc]) -> (Vec<f64>, Vec<f
                     }
                     rr += 1;
                 }
-                let _ = rr;
+                debug_assert_eq!(rr, row + block.rows());
             }
             BlockDesc::Spherical {
                 cid: _,
@@ -1977,6 +2054,77 @@ fn normalize_direction(v: [f64; 3], cid: u32, field: &str) -> Result<[f64; 3], S
 mod tests {
     use super::*;
 
+    fn screw(lead: f64, slide: f64, angle: f64) -> Model {
+        let axis = serde_json::json!({
+            "origin":{"x":0., "y":0., "z":0.}, "direction":{"x":0., "y":0., "z":2.}
+        });
+        let body = |id: u32, z: f64, theta: f64| {
+            serde_json::json!({
+                "id":id, "geometry":{"type":"rigid3","pose":{
+                    "translation":{"x":0., "y":0., "z":z}, "rotation":{"vector":[0.,0.,theta]}
+                }}
+            })
+        };
+        serde_json::from_value(serde_json::json!({
+            "entities":[body(1,0.,0.), body(2,slide,angle)],
+            "constraints":[
+                {"id":1,"kind":{"type":"fixed","a":1}},
+                {"id":2,"kind":{"type":"helical","a":1,"b":2,"a_axis":axis,"b_axis":axis,"lead":lead}}
+            ]
+        })).unwrap()
+    }
+
+    #[test]
+    fn screw_lifts_negative_positive_and_half_turns() {
+        for lead in [-0.16, 0.16] {
+            for turns in [-7.25_f64, -1.5, 3.5, 4., 9.25] {
+                let model = screw(lead, turns * lead, libm::fmod(turns, 1.) * TAU);
+                let r = crate::solve(&model).unwrap();
+                assert_eq!(r.outcome, SolveOutcome::Converged);
+                assert_eq!(r.diagnostics.iterations, 0);
+                assert!((r.diagnostics.joints[0].value - turns * TAU).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn screw_rejects_unusable_leads_and_turn_overflow() {
+        assert!(matches!(
+            crate::solve(&screw(f64::from_bits(1), 0., 0.)),
+            Err(SolveError::InvalidModel { .. })
+        ));
+        assert!(matches!(
+            crate::solve(&screw(0.125, f64::MAX, 0.)),
+            Err(SolveError::InvalidModel { .. })
+        ));
+        assert_eq!(screw_phase(f64::MAX, 0.125), 0.);
+        assert_eq!(screw_angle(f64::MAX, f64::MAX), TAU);
+        assert_eq!(screw_slide(TAU, f64::MAX), f64::MAX);
+    }
+
+    #[test]
+    fn screw_actuators_select_the_requested_turn_without_a_tree_predictor() {
+        for lead in [-0.16, 0.16] {
+            let model = screw(lead, 0., 0.);
+            for (axis, turns) in [
+                (coordinate::Coordinate::Rotation, 3.),
+                (coordinate::Coordinate::Rotation, -2.25),
+                (coordinate::Coordinate::Slide, -3.),
+                (coordinate::Coordinate::Slide, 2.125),
+            ] {
+                let target = turns * if axis.angular() { TAU } else { lead };
+                let drive = Drive::new(&model.constraints[1], axis, target).unwrap();
+                let r = solve_with_drives(&model, None, &[drive]).unwrap();
+                assert_eq!(r.outcome, SolveOutcome::Converged);
+                assert_eq!(r.diagnostics.dof_remaining, 0);
+                let (t, w) = rigid3_pose(&r.entities[1]);
+                assert!((t[2] - turns * lead).abs() < 1e-9);
+                assert!(libm::sin((w[2] - turns * TAU) * 0.5).abs() < 1e-8);
+                assert!((r.diagnostics.joints[0].value - turns * TAU).abs() < 1e-8);
+            }
+        }
+    }
+
     /// 中心差分雅可比交叉验证：解析实现 vs 数值微分。
     /// 这是装配雅可比正确性的地基测试——符号/约定错误在这里暴露。
     #[test]
@@ -2062,7 +2210,7 @@ mod tests {
         }
     }
 
-    /// 新块类型（revolute/cylindrical/prismatic/spherical/transmission/drive）
+    /// 新块类型（revolute/cylindrical/helical/prismatic/spherical/transmission/drive）
     /// 的解析雅可比 vs 中心差分。三体模型：关节 J1 连 0-1，J2 连 1-2，
     /// 传动耦合 J1 与 J2。
     #[test]
@@ -2086,31 +2234,39 @@ mod tests {
                 ref_b: perp_ref(d_b),
             }
         };
+        let model = screw(-0.17, 0., 0.);
+        let actuator = |axis| BlockDesc::Actuator {
+            a: 0,
+            b: 1,
+            drive: Drive::new(&model.constraints[1], axis, 2. * TAU).unwrap(),
+        };
         let blocks = Vec::from([
             BlockDesc::Joint {
                 cid: 1,
-                jk: "revolute",
+                law: AxialLaw::Revolute { offset: 0.15 },
                 m: mk_ctx(0, 1),
-                offset: 0.15,
-                roll: None,
                 drive: Some(0.30),
             },
             BlockDesc::Joint {
                 cid: 2,
-                jk: "prismatic",
+                law: AxialLaw::Prismatic { roll: 0.4 },
                 m: mk_ctx(1, 2),
-                offset: 0.0,
-                roll: Some(([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.4)),
                 drive: Some(0.20),
             },
             BlockDesc::Joint {
                 cid: 3,
-                jk: "cylindrical",
+                law: AxialLaw::Cylindrical,
                 m: mk_ctx(0, 2),
-                offset: 0.0,
-                roll: None,
                 drive: None,
             },
+            BlockDesc::Joint {
+                cid: 6,
+                law: AxialLaw::Helical { lead: -0.17 },
+                m: mk_ctx(1, 2),
+                drive: None,
+            },
+            actuator(coordinate::Coordinate::Rotation),
+            actuator(coordinate::Coordinate::Slide),
             BlockDesc::Spherical {
                 cid: 4,
                 a: 0,

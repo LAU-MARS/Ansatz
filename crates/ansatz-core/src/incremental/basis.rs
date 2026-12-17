@@ -28,6 +28,7 @@ pub(super) fn select(
                 | Kind::Revolute { .. }
                 | Kind::Prismatic { .. }
                 | Kind::Cylindrical { .. }
+                | Kind::Helical { .. }
                 | Kind::Mate { .. }
                 | Kind::Spherical { .. }
                 | Kind::Coaxial { .. }

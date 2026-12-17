@@ -20,7 +20,7 @@ coaxial, distance (**anchored**), angle, and fixed.
 
 ✅ **Robotics primitives**:
 - **Joint family** (first-class, diagnosed per joint): revolute (removes 5,
-  leaves 1), cylindrical (4/2), prismatic (5/1), spherical (3/3). Prismatic
+  leaves 1), cylindrical (4/2), helical (5/1), prismatic (5/1), spherical (3/3). Prismatic
   `a_ref`, `b_ref`, and `roll` must be supplied together; omitting all three
   selects deterministic references and zero roll, keeping the roll lock.
 - **Joint variables are absolute**: a revolute angle θ is the signed angle about
@@ -37,6 +37,12 @@ coaxial, distance (**anchored**), angle, and fixed.
   `2π` in the single-pose `solve` API.
 
 ### Interactive 3D assemblies (development build)
+
+The [helical joint](docs/adr/0014-helical-joint.md) couples axial travel to
+unwrapped rotation. Its signed `lead` is the distance advanced per turn.
+In `track` or `incremental`, `--drive 1.rotation=6.283185307179586` advances
+one lead from zero. Switching to `--drive 1.slide=3.7` replaces the same
+joint's target. Try the [interactive C-clamp](scripts/fusion360/helical_lab.md).
 
 Use `MotionSession` (CLI `track`) for continuous drives on a compiled
 assembly. It tracks turns, checks active and passive travel at accepted
@@ -264,7 +270,7 @@ criteria. Its current sequence is:
 The separate evolve track remains at Stage A: baseline evaluation, lineage
 recording, and listing manual proposals. Automatic apply/build, LLM proposals,
 and corpus co-evolution are planned stages with additional evaluator and
-execution requirements. HarmonyOS delivery, swept passive limits, screw joints,
+execution requirements. HarmonyOS delivery, swept passive limits,
 splines, and URDF import are future work, not evidence of current capability.
 
 ## Acknowledgements

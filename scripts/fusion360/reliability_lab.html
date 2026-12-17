@@ -72,6 +72,8 @@ footer{margin-top:10px;color:var(--muted);font-size:11px;line-height:1.7}
 #hash{font:11px var(--num)}
 #transport[hidden]{display:none}.hud:has(#transport[hidden]) .jump{margin:0}.jump button[aria-pressed=true]{border-color:#067566;color:#067566;background:#e8f6f2}
 #note{font-size:12px}
+#screwLab{display:inline-flex;align-items:center;gap:12px;font-size:13px;font-weight:600;color:var(--accent);margin:10px 0 0;padding:7px 12px;background:#e8f6f2;border-radius:6px}
+#screwLab:hover,#screwLab:focus-visible{background:#d1eee8}
 @media(max-width:1010px){.brand small{display:none}.transport{gap:6px}.legend{gap:9px}.hrow .hint{display:none}.jump button{padding:5px 8px}nav button{padding:0 10px}#counter{display:none}}
 @media(max-width:820px){header{flex-wrap:wrap;height:auto;padding:11px 4% 0;gap:8px}.brand{font-size:19px}.brand svg{width:27px}.brand small{display:inline;font-size:12px}nav{order:3;width:100%;height:44px}nav button{font-size:13px;flex:1;justify-content:center;padding:0;gap:6px}main{display:block;height:auto;min-height:0}.lab{padding:1px 0 2px}#viewport{height:min(47vh,440px)}.tools{margin:13px 4% 0}.key b{font-size:12px}.key{gap:5px}.key small{display:none}.tools button{padding:5px 7px;font-size:12px}.hud{padding:11px}.jump{gap:5px;margin-top:8px}.jump button{font-size:12px;padding:5px 7px}.hrow{margin:5px 4% 11px}#phase{font-size:11px}aside{border-left:0;border-top:1px solid var(--line);padding:18px 5% 30px}.chartLegend{justify-content:start;gap:18px}.transport .icon{width:22px}#play{height:35px;width:35px}#speed{font:12px var(--num)}.legend{gap:11px}h1{font-size:23px}#chart{max-width:400px}}
 @media(max-width:410px){.brand small{display:none}.key{gap:3px}.tools{margin:10px 3% 0}.tools button{padding:4px 6px}#phase{width:100%;margin:3px 0 0}nav button span{display:none}.timeline{min-width:56px}.legend{gap:8px}#ticks{font-size:10px}}
@@ -108,6 +110,7 @@ footer{margin-top:10px;color:var(--muted);font-size:11px;line-height:1.7}
   <div class="stamp">FUSION 360 GALLERY &nbsp; / &nbsp; CLI 离线回放</div>
   <h1 id="title"></h1>
   <p id="description"></p>
+  <a id="screwLab" hidden href="helical.html">切换到螺旋副实时求解 <span aria-hidden="true">→</span></a>
   <div class="modes" id="modes">
    <button id="current" aria-pressed="true">当前内核</button>
    <button id="baseline" aria-pressed="false">评测基线</button>

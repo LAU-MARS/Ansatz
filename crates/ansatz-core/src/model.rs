@@ -450,6 +450,28 @@ pub enum ConstraintKind {
         )]
         b_ref: Option<Vec3>,
     },
+    /// 3D 装配：**螺旋副**（helical），同轴且转动与滑移联动，消 5 留 1。
+    /// 轴向位移 δ = (b 轴原点 − a 轴原点)·(a 轴方向)，两轴原点重合时为零。
+    /// 零位参考同 revolute。转角 θ 从 a_ref 到 b_ref 绕 a 轴按右手定则测量，
+    /// 依据 δ 展开整圈，使 δ = lead·θ/(2π)。诊断值为该多圈转角（弧度）。
+    Helical {
+        a: EntityId,
+        b: EntityId,
+        a_axis: Axis3,
+        b_axis: Axis3,
+        /// 每正转一整圈的轴向位移，使用模型长度单位。右旋为正，左旋为负，不可为零。
+        lead: f64,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        a_ref: Option<Vec3>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        b_ref: Option<Vec3>,
+    },
     /// 3D 装配：**移动副**（prismatic）——圆柱副 + 姿态滚转锁定，
     /// 消 5 留 1（沿轴平动）。滚转通过一对垂直于轴的参考方向锁定
     /// （`roll` 为绕 a 轴的有向夹角目标，取 [0, π]，弧度）。
@@ -525,6 +547,7 @@ impl ConstraintKind {
             ConstraintKind::Coaxial { .. } => "coaxial",
             ConstraintKind::Revolute { .. } => "revolute",
             ConstraintKind::Cylindrical { .. } => "cylindrical",
+            ConstraintKind::Helical { .. } => "helical",
             ConstraintKind::Prismatic { .. } => "prismatic",
             ConstraintKind::Spherical { .. } => "spherical",
             ConstraintKind::Transmission { .. } => "transmission",

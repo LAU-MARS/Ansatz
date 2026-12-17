@@ -1,4 +1,4 @@
-//! Scalar actuators for existing multi-DOF joints. A drive contributes one
+//! Scalar actuators for named joint coordinates. A drive contributes one
 //! row to the same Jacobian as its joint, including on a closed chain.
 use super::*;
 use crate::model::Pose3;
@@ -36,7 +36,8 @@ impl Coordinate {
 pub struct CoordinateState {
     pub joint_id: u32,
     pub coordinate: Coordinate,
-    /// Measured pose, lifted near the requested turn for angular drives.
+    /// Measured pose. A screw's winding comes from the axial displacement.
+    /// Other angular coordinates are lifted near the requested turn.
     pub value: f64,
     pub target: f64,
 }
@@ -64,6 +65,8 @@ pub(crate) struct Drive {
     pb: V,
     ra: V,
     rb: V,
+    /// Helical rotation and slide are two views of one coordinate.
+    lead: Option<f64>,
 }
 
 impl Drive {
@@ -78,6 +81,15 @@ impl Drive {
                     b_axis,
                     a_ref,
                     b_ref,
+                }
+                | ConstraintKind::Helical {
+                    a,
+                    b,
+                    a_axis,
+                    b_axis,
+                    a_ref,
+                    b_ref,
+                    ..
                 },
                 Rotation | Slide,
             ) => {
@@ -144,11 +156,15 @@ impl Drive {
             pb,
             ra,
             rb,
+            lead: match c.kind {
+                ConstraintKind::Helical { lead, .. } => Some(lead),
+                _ => None,
+            },
         })
     }
 
     pub(super) fn residual(&self, value: f64) -> f64 {
-        if self.coordinate.angular() {
+        if self.coordinate.angular() && self.lead.is_none() {
             angle_pi(value - angle_pi(self.target))
         } else {
             value - self.target
@@ -162,6 +178,14 @@ impl Drive {
     ) -> Option<(f64, JointGrad, JointGrad)> {
         match self.coordinate {
             Coordinate::Rotation => {
+                if let Some(lead) = self.lead {
+                    // A rotation drive must select the axial position too.
+                    // A second *periodic* constraint would let a complete
+                    // turn pass with no motion at all.
+                    let (slide, ga, gb) = measure_delta(a, b, self.pa, self.axis, self.pb);
+                    let scale = |(t, w)| (v3::scale(t, TAU / lead), v3::scale(w, TAU / lead));
+                    return Some((screw_angle(slide, lead), scale(ga), scale(gb)));
+                }
                 let (x, ga, gb) = measure_theta(a, b, self.axis, self.ra, self.rb);
                 Some((x, (ZERO, ga), (ZERO, gb)))
             }
@@ -172,8 +196,17 @@ impl Drive {
         }
     }
 
-    pub fn state(&self, a: Pose3, b: Pose3) -> Result<CoordinateState, SolveError> {
-        let Some((raw, ..)) = self.measure(&view(a), &view(b)) else {
+    pub(super) fn screw_rotation(&self) -> bool {
+        self.lead.is_some() && self.coordinate == Coordinate::Rotation
+    }
+
+    pub(super) fn value(&self, a: &BodyView, b: &BodyView) -> Result<f64, SolveError> {
+        if let (Some(lead), Coordinate::Rotation) = (self.lead, self.coordinate) {
+            let theta = measure_theta(a, b, self.axis, self.ra, self.rb).0;
+            let slide = measure_delta(a, b, self.pa, self.axis, self.pb).0;
+            return screw_winding(self.id, theta, slide, lead);
+        }
+        let Some((raw, ..)) = self.measure(a, b) else {
             return Err(SolveError::InvalidModel {
                 reason: format!(
                     "Undefined swing-twist coordinate on joint {} at a perpendicular half-turn.",
@@ -181,27 +214,57 @@ impl Drive {
                 ),
             });
         };
-        let value = if self.coordinate.angular() {
+        Ok(if self.coordinate.angular() {
             lift_near(raw, self.target)
         } else {
             raw
-        };
+        })
+    }
+
+    pub fn state(&self, a: Pose3, b: Pose3) -> Result<CoordinateState, SolveError> {
         Ok(CoordinateState {
             joint_id: self.id,
             coordinate: self.coordinate,
-            value,
+            value: self.value(&view(a), &view(b))?,
             target: self.target,
         })
     }
 
-    /// Tree predictor. Rotate both choices of child about B's anchor so
-    /// that planar translations stay constant in A's rotating basis.
+    /// Tree predictor. For planar joints rotate both choices of child about
+    /// B's anchor to keep translations constant in A's rotating basis.
     pub fn predict(&self, parent_id: u32, parent: Pose3, child: &mut Pose3) {
         let (a, b, sign) = if parent_id == self.a {
             (view(parent), view(*child), 1.)
         } else {
             (view(*child), view(parent), -1.)
         };
+        if let Some(lead) = self.lead {
+            // During prediction rotate around the moving anchor, then
+            // advance along the fixed world axis. Reversing parent/child
+            // negates both updates, including for a left-handed thread.
+            let (slide, theta) = if self.coordinate == Coordinate::Rotation {
+                (screw_slide(self.target, lead), angle_pi(self.target))
+            } else {
+                (self.target, screw_phase(self.target, lead))
+            };
+            let current = measure_delta(&a, &b, self.pa, self.axis, self.pb).0;
+            let angle = measure_theta(&a, &b, self.axis, self.ra, self.rb).0;
+            let axis = mat3_mul_vec(&a.2, self.axis);
+            let step = v3::scale(axis, sign * angle_pi(theta - angle));
+            let mut t = xyz(child.translation);
+            if step != ZERO {
+                let radius = if parent_id == self.a {
+                    mat3_mul_vec(&b.2, self.pb)
+                } else {
+                    mat3_mul_vec(&a.2, self.pa)
+                };
+                child.rotation.vector = retract(step, child.rotation.vector);
+                t = v3::add(t, v3::sub(radius, mat3_mul_vec(&rotation(step), radius)));
+            }
+            let [x, y, z] = v3::add(t, v3::scale(axis, sign * (slide - current)));
+            child.translation = Vec3 { x, y, z };
+            return;
+        }
         let Some((value, ..)) = self.measure(&a, &b) else {
             return;
         };

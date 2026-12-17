@@ -852,6 +852,66 @@
           ]
         },
         {
+          "description": "3D 装配：**螺旋副**（helical），同轴且转动与滑移联动，消 5 留 1。\n轴向位移 δ = (b 轴原点 − a 轴原点)·(a 轴方向)，两轴原点重合时为零。\n零位参考同 revolute。转角 θ 从 a_ref 到 b_ref 绕 a 轴按右手定则测量，\n依据 δ 展开整圈，使 δ = lead·θ/(2π)。诊断值为该多圈转角（弧度）。",
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "a_axis": {
+              "$ref": "#/$defs/Axis3"
+            },
+            "a_ref": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Vec3"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "b": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "b_axis": {
+              "$ref": "#/$defs/Axis3"
+            },
+            "b_ref": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Vec3"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "lead": {
+              "description": "每正转一整圈的轴向位移，使用模型长度单位。右旋为正，左旋为负，不可为零。",
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "helical"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "a",
+            "b",
+            "a_axis",
+            "b_axis",
+            "lead"
+          ]
+        },
+        {
           "description": "3D 装配：**移动副**（prismatic）——圆柱副 + 姿态滚转锁定，\n消 5 留 1（沿轴平动）。滚转通过一对垂直于轴的参考方向锁定\n（`roll` 为绕 a 轴的有向夹角目标，取 [0, π]，弧度）。\na_ref/b_ref/roll 必须一起给出；全部缺省则确定性选取参考方向并锁定 roll=0。\n参考方向先投影到各自轴的法平面并归一化。\n关节变量 δ = (b 轴原点 − a 轴原点)·(a 轴方向)，世界系下的有向距离；\n`drive` 是 δ 的绝对目标。",
           "type": "object",
           "properties": {

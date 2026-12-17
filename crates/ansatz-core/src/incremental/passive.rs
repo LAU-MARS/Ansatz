@@ -34,6 +34,7 @@ impl Component {
                     continue;
                 }
                 Kind::Cylindrical { .. } => &[Rotation, Slide],
+                Kind::Helical { .. } if !self.drives.iter().any(|d| d.id == c.id) => &[Slide],
                 Kind::Spherical { .. } => &[Rx, Ry, Rz],
                 Kind::Mate { .. } => &[U, V, Rotation],
                 _ => continue,

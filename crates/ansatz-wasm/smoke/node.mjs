@@ -272,4 +272,28 @@ for (const Session of [wasm.AssemblySession, wasm.MotionSession]) {
     session.free();
   }
 }
+{
+  const screw = { ...cylinder, constraints: [cylinder.constraints[0],
+    { id: 2, kind: { ...cylinder.constraints[1].kind, type: 'helical', lead: 0.15 } }] };
+  const session = new wasm.MotionSession({ model: screw, limits: [
+    { joint_id: 2, coordinate: 'slide', min: 0, max: 0.45 },
+  ] });
+  try {
+    assert.equal(session.snapshot().result.dof_remaining, 1);
+    const turn = session.driveCoordinate(2, 'rotation', 4 * Math.PI);
+    assert.equal(turn.result.reached, true);
+    assert.ok(Math.abs(session.coordinateValue(2, 'slide').result - 0.3) < 1e-9);
+    const feed = session.driveCoordinate(2, 'slide', 0.075);
+    assert.equal(feed.result.report.coordinates.length, 1);
+    assert.equal(feed.result.report.dof_remaining, 0);
+    assert.ok(Math.abs(session.coordinateValue(2, 'rotation').result - Math.PI) < 1e-9);
+    const limit = session.driveCoordinate(2, 'rotation', 8 * Math.PI).result;
+    assert.equal(limit.stopped, 'joint_limit');
+    assert.equal(limit.blocking_coordinate, 'slide');
+    assert.ok(Math.abs(limit.applied - 6 * Math.PI) < 1e-9);
+    assert.ok(Math.abs(limit.report.joints[0].value - limit.applied) < 1e-9);
+  } finally {
+    session.free();
+  }
+}
 console.log('wasm smoke: ALL PASS');

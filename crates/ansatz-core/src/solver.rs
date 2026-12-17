@@ -396,9 +396,26 @@ pub(crate) fn validate(model: &Model) -> Result<(), SolveError> {
                 a_ref,
                 b_ref,
                 ..
+            }
+            | ConstraintKind::Helical {
+                a_axis,
+                b_axis,
+                a_ref,
+                b_ref,
+                ..
             } => {
                 finite_axes(a_axis, b_axis, &context)?;
                 finite_optional_vecs(&[a_ref, b_ref], &context)?;
+                if let ConstraintKind::Helical { lead, .. } = constraint.kind {
+                    finite(&[lead], &context)?;
+                    if !(core::f64::consts::TAU / lead).is_finite() {
+                        return Err(SolveError::InvalidModel {
+                            reason: format!(
+                                "{context} 的 lead 不可为零，且每单位位移对应的转角必须有限。"
+                            ),
+                        });
+                    }
+                }
             }
             ConstraintKind::Prismatic {
                 a_axis,

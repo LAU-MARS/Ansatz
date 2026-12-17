@@ -44,7 +44,7 @@ def cases():
              tab="圆柱副限位", driver=1, axis="slide", view=[1, .4, .46], up=[0, 0, 1],
              center=[0, 8.75, 2.4], size=[22, 15],
              description="请求螺杆沿轴滑动 60 mm。原始行程为 9.2 至 61 mm，装配位于下界。对照组只移除滑移限位，查看末端姿态有何不同。",
-             note="螺杆、横销和压头作为刚体组一起移动。模型未指定螺距，滑移与旋转独立，也没有施加接触约束。"),
+             note="此处保留源圆柱副。螺杆、横销和压头作为刚体组一起移动。源文件未指定导程，滑移与旋转独立，未施加接触约束。"),
         dict(key="repair", number="02b", id="143450_866557c2", volume="10", title="表壳与后盖",
              tab="初始修复", driver=2, axis=None, view=[.70, -1.1, 1.1], up=[0, 0, 1],
              center=[0, -.56, 0], size=[6.5, 6.6],
@@ -285,7 +285,8 @@ def bundle(examples, output):
     script = subprocess.check_output([*command, HERE / "reliability_lab.js", "--bundle",
                                      "--minify", "--format=esm"],
                                      env={**os.environ, "NODE_PATH": str(DEPS)}).decode("utf-8")
-    payload = json.dumps(dict(examples=examples, gallery=(output / "index.html").is_file()),
+    payload = json.dumps(dict(examples=examples, gallery=(output / "index.html").is_file(),
+                              helical=(output / "helical.html").is_file()),
                          ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     template = (HERE / "reliability_lab.html").read_text(encoding="utf-8")
     licenses = "\n".join(p.read_text(encoding="utf-8") for p in [DEPS / "three/LICENSE", ROOT / "LICENSE"])

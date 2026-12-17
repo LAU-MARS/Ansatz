@@ -27,7 +27,7 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
 
 ✅ **机器人学原语**：
 - **关节族**（first-class，诊断按关节报告）：revolute（消 5 留 1）、
-  cylindrical（消 4 留 2）、prismatic（消 5 留 1）、spherical（球副，消 3 留 3）。
+  cylindrical（消 4 留 2）、helical（螺旋副，消 5 留 1）、prismatic（消 5 留 1）、spherical（球副，消 3 留 3）。
   移动副的 `a_ref`、`b_ref`、`roll` 必须一起提供；全部缺省时按轴选取确定性参考
   方向并锁定零滚转，仍是移动副
 - **关节变量是绝对量**：revolute 的 θ 是绕轴从 `R_a·a_ref` 转到 `R_b·b_ref`
@@ -41,6 +41,10 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
   单次 `solve` 保留主值语义。
 
 ### 三维装配交互实验（开发版）
+
+[螺旋副](docs/adr/0014-helical-joint.md) 使用有符号导程 `lead`（模型长度/圈）联动连续转角与轴向进给。
+在 `track` 或 `incremental` 中，`--drive 1.rotation=6.283185307179586` 从零位转动一圈，
+再用 `--drive 1.slide=3.7` 即可改为驱动同一关节的轴向位移。可在[夹具实验室](scripts/fusion360/helical_lab.md)直接拖动横销。
 
 连续驱动装配可使用 Rust 或 WASM 的 `MotionSession`（CLI `track`）。会话保留增量
 缓存与连续相位，检查每个接受子步的主被动行程，并保护包含驱动的平面四杆、共点轴球面四杆、异面轴双球铰连杆（RSSR），以及两转轴平行且恰好一个圆柱轴与转轴平行的 RCCR 闭环。
@@ -303,7 +307,7 @@ JSON 位姿保持**旋转向量** `v = θ·û`。求解器在 SO(3) 局部切空
 
 evolve 并行轨道仍处于 A：基线评测、谱系记录和手动提案扫描。自动应用/构建、LLM
 提案和语料共演化属于后续阶段，需要补齐裁判与执行隔离条件。HarmonyOS 交付、子步之间的
-被动关节限位检查、螺旋副、样条和 URDF 导入仍是计划。
+被动关节限位检查、样条和 URDF 导入仍是计划。
 
 ## 致谢
 

@@ -1,6 +1,8 @@
 # Fusion 360 三维装配实验室
 
-最新的[可靠性对照页](reliability_lab.md)使用 `local-data/fusion360/lab/reliability.html`。
+[螺旋副夹具实验](helical_lab.md)使用 `local-data/fusion360/lab/helical.html`。拖动横销或输入进给量，WASM 内核实时求解四个零件的位姿。
+
+[可靠性对照页](reliability_lab.md)使用 `local-data/fusion360/lab/reliability.html`。
 四个装配分别演示多圈回程、圆柱滑移上限、扰动后的限位修复和闭环奇异区折返。
 页面嵌入原生 CLI 求解帧，支持旋转视角、逐帧对比与轮廓叠加。全卷评测可按[冻结基线](reliability/README.md)复现。
 
