@@ -30,10 +30,11 @@ const { solve, solveJson, version } = require('ansatz-wasm')
 // ESM: import { solve, solveJson, version } from 'ansatz-wasm'
 
 // 1) structured: JS object in, envelope out — never throws
-const env = solve({
+const model = {
   entities: [{ id: 1, geometry: { type: 'point2', x: 3, y: 4 } }],
   constraints: [{ id: 1, kind: { type: 'distance', a: 1, b: null, value: 10 } }],
-})
+}
+const env = solve(model)
 // env = { ok: true, result: { outcome: 'converged', entities: [...],
 //         diagnostics: { dof_total: 2, dof_remaining: 1, suggestions: [...], ... } } }
 
@@ -41,7 +42,7 @@ const env = solve({
 const s = solveJson(JSON.stringify(model))
 
 // 3) solver version
-version() // '0.4.0'
+version() // '0.5.0'
 ```
 
 Envelope: `{ok:true, result: SolveReport} | {ok:false, error:{kind, message}}`.
@@ -54,12 +55,48 @@ only tool errors (bad JSON, unknown entity, unsupported constraint) are
 Model types (`AnsatzModel`, `SolveReport`, `Diagnostics`, `Suggestion`, ...)
 are included at `ansatz-wasm/types/ansatz.d.ts`.
 
-## Current stage
+## Interactive assemblies in 0.5.0
+
+Use `AssemblySession` for incremental edits or `MotionSession` to track
+continuous motion with joint limits. A helical joint has one degree of
+freedom. Its signed `lead` gives the axial travel per full turn.
+
+```js
+const { MotionSession } = require('ansatz-wasm')
+const origin = { x: 0, y: 0, z: 0 }
+const axis = { origin, direction: { x: 0, y: 0, z: 1 } }
+const pose = { translation: origin, rotation: { vector: [0, 0, 0] } }
+const session = new MotionSession({
+  model: {
+    entities: [1, 2].map(id => ({ id, geometry: { type: 'rigid3', pose } })),
+    constraints: [
+      { id: 1, kind: { type: 'fixed', a: 1 } },
+      { id: 2, kind: { type: 'helical', a: 1, b: 2, a_axis: axis, b_axis: axis, lead: 1.5 } },
+    ],
+  },
+  limits: [{ joint_id: 2, coordinate: 'slide', min: 0, max: 6 }],
+})
+try {
+  const turn = session.driveCoordinate(2, 'rotation', 4 * Math.PI)
+  if (!turn.ok) throw new Error(turn.error.message)
+  if (!turn.result.reached) throw new Error(turn.result.stopped)
+  console.log(session.coordinateValue(2, 'slide').result) // 3 length units
+} finally {
+  session.free()
+}
+```
+
+If a limit stops motion, `result.reached` is false and `result.report`
+contains the last accepted pose. See the
+[assembly examples](https://github.com/LAU-MARS/Ansatz/tree/v0.5.0/scripts/fusion360)
+for branch selection and an interactive C-clamp.
+
+## Supported geometry
 
 3D assembly constraints are implemented and solvable: `mate` (planar contact),
 `coaxial`, anchored `distance`, `angle`, and `fixed` on 6-DOF rigid bodies
 (`rigid3` entities) — **plus robotics primitives**: the joint family
-(`revolute` / `cylindrical` / `prismatic` / `spherical`), joint **drives**
+(`revolute` / `cylindrical` / `helical` / `prismatic` / `spherical`), joint **drives**
 (`drive` targets an absolute joint variable whose zero is defined by the
 `a_ref` / `b_ref` body-frame references, so re-solving a result moves
 nothing), per-joint state diagnostics (`diagnostics.joints`), and
@@ -69,7 +106,7 @@ with analytic SO(3) Jacobians and full diagnostics (DOF / conflict and
 redundancy groups / residuals / suggestions). General 2D sketch
 constraints (coincident/parallel/tangent...) are not yet implemented and
 return a precise `unsupported_constraint` tool error. The JSON contract is
-frozen in [`schema/`](https://github.com/LAU-MARS/Ansatz/tree/main/schema).
+versioned in [`schema/`](https://github.com/LAU-MARS/Ansatz/tree/v0.5.0/schema).
 
 Example — fully constrain a body onto a base (converges, 0 DOF remaining):
 

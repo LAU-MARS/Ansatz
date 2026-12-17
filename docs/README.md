@@ -19,8 +19,8 @@
 
 ## 文档基线与状态
 
-发布基线为 `51d18d4`（Ansatz `0.4.0`，evolve `0.2.0`）。
-2026-12-15 补充了开发版装配实验，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)、[ADR 0010](adr/0010-tracked-assembly-motion.md) 和 [ADR 0011](adr/0011-spatial-assembly-branches.md)。
+当前产品版本为 Ansatz `0.5.0`，独立评测工具 evolve 保持 `0.2.0`。
+本版包含 2026-12-15 引入的装配会话与连续运动，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)、[ADR 0010](adr/0010-tracked-assembly-motion.md) 和 [ADR 0011](adr/0011-spatial-assembly-branches.md)。
 2026-12-16 补充了[逐坐标驱动](adr/0012-assembly-coordinate-drives.md)、[闭环回程与限位](adr/0013-loop-reliability.md)、[冻结全卷回归](../scripts/fusion360/reliability/README.md)和[三维回放](../scripts/fusion360/reliability_lab.md)。
 
 2026-12-17 新增[螺旋副](adr/0014-helical-joint.md)和[可拖动横销的夹具实验](../scripts/fusion360/helical_lab.md)。

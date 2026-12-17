@@ -5,8 +5,7 @@
  * 接入方在 tsconfig 中引用本文件即可获得完整类型：
  *
  *   import type { AnsatzModel, SolveEnvelope } from 'ansatz-wasm/types/ansatz';
- *   import init, { solve } from 'ansatz-wasm';
- *   await init();
+ *   import { solve } from 'ansatz-wasm';
  *   const env: SolveEnvelope = solve(model as AnsatzModel);
  */
 

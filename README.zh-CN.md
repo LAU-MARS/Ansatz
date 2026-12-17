@@ -40,7 +40,7 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
   `θ_b = ratio · θ_a`（齿轮/带轮，外啮合为负速比），差值按 `2π` 折回；
   单次 `solve` 保留主值语义。
 
-### 三维装配交互实验（开发版）
+### 0.5.0 的三维装配交互
 
 [螺旋副](docs/adr/0014-helical-joint.md) 使用有符号导程 `lead`（模型长度/圈）联动连续转角与轴向进给。
 在 `track` 或 `incremental` 中，`--drive 1.rotation=6.283185307179586` 从零位转动一圈，
@@ -50,12 +50,12 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
 缓存与连续相位，检查每个接受子步的主被动行程，并保护包含驱动的平面四杆、共点轴球面四杆、异面轴双球铰连杆（RSSR），以及两转轴平行且恰好一个圆柱轴与转轴平行的 RCCR 闭环。
 受阻时返回最后合法位姿、停止原因及 `reached=false`。
 
-开发版的 `track --snapshot` 能在初始几何修复时考虑限位。圆柱副限位分别指定
+`track --snapshot` 能在初始几何修复时考虑限位。圆柱副限位分别指定
 `slide` 或 `rotation`。反向运动可用已接受的姿态重新求解，停步时可报告局部秩及替代驱动。
 详见[闭环可靠性决策](docs/adr/0013-loop-reliability.md)、[全卷回归方法](scripts/fusion360/reliability/README.md)
 和[四个三维对照装配](scripts/fusion360/reliability_lab.md)。
 
-开发版的 `incremental` 和 `track` 支持逐坐标驱动。圆柱副可用
+`incremental` 和 `track` 支持逐坐标驱动。圆柱副可用
 `--drive 5.slide=1 --drive 5.rotation=0.5` 先设轴移再设转角，两项目标同时保持。
 平面副支持 `u`、`v`、`rotation`，球副支持 `rx`、`ry`、`rz` 扭转角。
 详见[坐标定义](docs/adr/0012-assembly-coordinate-drives.md)和[第六阶段交互装配](scripts/fusion360/README.md#第六阶段多自由度驱动)。
