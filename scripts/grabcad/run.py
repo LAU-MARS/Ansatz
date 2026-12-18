@@ -181,7 +181,7 @@ def sample(cli, folder, name, meshes):
                 parts=display, steps=clips)
 
 
-def bundle(cases, page, deps):
+def bundle(cases, page, deps, *, credit=None):
     esbuild = deps / "esbuild/bin/esbuild"
     command = ["node", esbuild] if os.name == "nt" else [esbuild]
     script = subprocess.check_output([*command, HERE / "viewer.js", "--bundle", "--minify",
@@ -189,7 +189,8 @@ def bundle(cases, page, deps):
     licenses = "\n".join(p.read_text(encoding="utf-8") for p in [deps / "three/LICENSE", ROOT / "LICENSE"])
     payload = json.dumps(dict(cases=cases), allow_nan=False, ensure_ascii=False, separators=(",", ":"))
     template = (HERE / "viewer.html").read_text(encoding="utf-8")
-    credit = f"ABC-Table-BG, Martin Allemann. {GRABCAD}\n{STEP}\nSee the upstream CAD README for third-party components."
+    if credit is None:
+        credit = f"ABC-Table-BG, Martin Allemann. {GRABCAD}\n{STEP}\nSee the upstream CAD README for third-party components."
     page.write_text(template.replace("<!--LICENSE-->", f"<!--\n{credit}\n{licenses}\n-->")
                     .replace("/*DATA*/", payload.replace("<", r"\u003c"))
                     .replace("<!--BUNDLE-->", "<script>" + script.replace("</script", r"<\/script")

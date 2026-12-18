@@ -1,0 +1,15 @@
+*{box-sizing:border-box} body{font-family:system-ui,"WenQuanYi Zen Hei",sans-serif;font-size:15px;line-height:1.65;color:#18334b;background:#f3f6f7;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1390px;margin:auto;padding:36px 4% 60px} header,.head,.foot,h2,.links,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}header{border-bottom:2px solid #1d4158;padding-bottom:14px}
+a{color:#006e68;text-underline-offset:.23em} h1{font-size:clamp(24px,4vw,34px);margin:4px 0;letter-spacing:.01em}
+small{letter-spacing:.12em;font-weight:700;color:#00746d} header div+div{display:flex;gap:20px;font-size:14px}
+p{overflow-wrap:anywhere} nav{justify-content:flex-start;margin:22px 0 15px}
+button{font:inherit;font-size:14px;padding:6px 16px;border:1px solid #becdd2;background:white;border-radius:20px;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#15354a;color:white;border-color:#15354a}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,262px),1fr));gap:16px;align-items:start}
+article{background:white;border:1px solid #d8e3e6;padding:16px 19px;border-radius:12px;--color:#566e82;max-width:430px}
+article[data-s="逐件完成"]{--color:#037867}article[data-s="部分移出"]{--color:#995112}img{display:block;width:100%;height:auto}
+.head,.foot,.line,details,h2 span{font-size:14px;color:#526a7b}strong{color:var(--color)} h2{font-size:18px;margin:9px 0} h2 span{font-weight:400}
+.meter{display:flex;height:5px;border-radius:4px;background:#e6eef2;overflow:hidden}.meter i{display:block;height:100%;background:#037867}
+.line{margin:7px 0 12px}b{color:#19374a}summary{cursor:pointer} details{margin:8px 0 12px} .foot{border-top:1px solid #e2ebee;padding-top:10px}
+.foot a{font-weight:700} .links{justify-content:flex-start;gap:14px}footer{margin-top:30px;color:#455f70;max-width:960px;font-size:14px}
+.station{color:#006e68;font-size:14px;margin:6px 0}.relief{display:block;background:#fff5e7;color:#854515;border-radius:6px;padding:6px 10px;font-size:14px;text-decoration:none}.relief:hover{text-decoration:underline}

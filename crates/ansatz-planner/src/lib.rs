@@ -1,11 +1,15 @@
 //! 沿世界坐标轴逐件直线拆卸。每一步结束后零件从场景移除，逆序沿原路装入。
 //! 只判断原装配位置与当前拆出路径的冲突，不为拆出的零件寻找停车位。
 //! 默认检测包围盒的连续扫掠。宿主可为指定方向提供完整的几何阻挡集。
+//! [`groups`] 另提供基于宿主方向阻挡图的同步平移规划。
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+pub mod sweep;
+
+pub mod groups;
 
 use alloc::{format, string::String, vec::Vec};
 use ansatz_core::SolveError;
@@ -120,7 +124,7 @@ fn invalid(reason: impl Into<String>) -> SolveError {
 }
 
 // 按 id 排序后的稠密下标，避免以外部稀疏 id 分配内存。
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Mask([u64; MAX_PARTS / 64]);
 
 impl Mask {
@@ -300,19 +304,15 @@ fn compile(
     })
 }
 
-/// 在所有可拆路径中选择最短行程，平局按零件 id 再按 +X、-X、+Y、-Y、+Z、-Z。
-/// 移除只能减少阻挡和前置条件，因此选取任一可拆路径均不会损失后续可行性。
-/// 非法输入返回 InvalidModel。有效但无法继续的装配返回已完成的步骤和剩余阻挡。
-pub fn plan(input: &PlanInput) -> Result<PlanReport, SolveError> {
-    if input.parts.is_empty() || input.parts.len() > MAX_PARTS {
+fn scene(input: &[Part], clearance: f64) -> Result<(Vec<&Part>, [f64; 6]), SolveError> {
+    if input.is_empty() || input.len() > MAX_PARTS {
         return Err(invalid(format!("零件数量必须为 1..={MAX_PARTS}")));
     }
-    if !input.clearance.is_finite() || input.clearance < 0.0 {
+    if !clearance.is_finite() || clearance < 0.0 {
         return Err(invalid("clearance 必须为非负有限值"));
     }
-    let mut parts: Vec<_> = input.parts.iter().collect();
+    let mut parts: Vec<_> = input.iter().collect();
     parts.sort_unstable_by_key(|p| p.id);
-    let mut active = Mask::default();
     // 按 AXES 顺序存放有符号外侧边界，移除零件后也不缩小。
     let mut bounds = [f64::NEG_INFINITY; 6];
     for (i, p) in parts.iter().enumerate() {
@@ -332,6 +332,17 @@ pub fn plan(input: &PlanInput) -> Result<PlanReport, SolveError> {
             bounds[2 * k] = bounds[2 * k].max(p.max[k]);
             bounds[2 * k + 1] = bounds[2 * k + 1].max(-p.min[k]);
         }
+    }
+    Ok((parts, bounds))
+}
+
+/// 在所有可拆路径中选择最短行程，平局按零件 id 再按 +X、-X、+Y、-Y、+Z、-Z。
+/// 移除只能减少阻挡和前置条件，因此选取任一可拆路径均不会损失后续可行性。
+/// 非法输入返回 InvalidModel。有效但无法继续的装配返回已完成的步骤和剩余阻挡。
+pub fn plan(input: &PlanInput) -> Result<PlanReport, SolveError> {
+    let (parts, bounds) = scene(&input.parts, input.clearance)?;
+    let mut active = Mask::default();
+    for i in 0..parts.len() {
         active.insert(i);
     }
     let pending = parts

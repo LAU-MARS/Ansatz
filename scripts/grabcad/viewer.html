@@ -36,6 +36,25 @@ header { background:#102b3b; color:white; padding:0 var(--pad); height:64px; gap
 #cases:hover { border-color:#74bbae }
 .tag { font-size:13px; color:#8ee5d2; white-space:nowrap; gap:7px }
 .tag svg { width:16px; height:16px }
+#gallery { color:#8ee5d2; white-space:nowrap; text-decoration:none; font-size:13px }
+#gallery:hover { text-decoration:underline }
+#download,#record { margin-left:10px; white-space:nowrap }
+#loading { position:absolute; inset:0; display:grid; place-content:center; color:var(--teal); background:#f3f8fbe8 }
+#viewport[aria-busy=true] canvas { visibility:hidden }
+#mode { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap }
+#mode button { padding:5px 8px; font-size:12px }
+#mode button[aria-pressed=true] { font-weight:600 }
+#mode button:disabled { opacity:1 }
+#mode #relief[aria-pressed=true],#mode #relief:hover { background:#fff4df; color:#995211; border-color:#e8ba79 }
+#steps .station:not([aria-current]) b { color:var(--teal); background:#e1f4ef }
+#scale .station { border-color:#c28436 }
+#stage { margin:0 var(--pad); position:absolute; top:8px; left:0; padding:5px 9px; border-radius:6px; color:#08665a; background:#e4f6f1; font-size:12px; pointer-events:none }
+#stage.variant { color:#894711; background:#fff1d9 }
+
+#mode #inspect[aria-pressed=true], #steps .issue small { color:#9d4d13 }
+#mode #inspect[aria-pressed=true] { border-color:#ebbe98; background:#fff5eb }
+.status { white-space:nowrap }
+#timeline:disabled { opacity:.35; cursor:default }
 main { display:grid; grid-template-columns:minmax(0,1fr) clamp(342px,28vw,406px); height:calc(100dvh - 64px); min-height:620px }
 .lab { display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; min-width:0; background:radial-gradient(ellipse at 46% 40%,#fff 6%,#f3f8fb 60%,#e3edf3) }
 .bar,.heading,.caption,.transport { justify-content:space-between }
@@ -50,10 +69,11 @@ h1 { font-size:clamp(19px,1.6vw,26px); line-height:1.3; letter-spacing:.01em }
 #viewport>canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab }
 #viewport>canvas:active { cursor:grabbing }
 #viewport #axes { width:80px; height:80px; left:calc(var(--pad) - 3px); top:auto; bottom:2px; pointer-events:none }
-#error { position:absolute; inset:30% 10%; text-align:center; color:#98480f }
-.caption { padding:7px var(--pad) 13px }
+#error { position:absolute; inset:8px 10% auto; text-align:center; color:#98480f; padding:8px; background:#fff5eb; border-radius:8px }
+.caption { min-width:0; padding:7px var(--pad) 13px }
+.hint { flex:none }
 .swatch { width:10px; height:10px; border-radius:3px; background:#ec8737; flex:none }
-#active { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#active { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #focus { margin-right:auto; padding:4px 8px; color:var(--teal); font-size:12px; gap:5px }
 #focus svg { width:15px; height:15px }
 .console { background:#ffffffed; border:1px solid #d9e4eb; box-shadow:0 6px 24px #14344e0c; margin:0 var(--pad) var(--pad); border-radius:15px; padding:15px 20px 13px }
@@ -137,7 +157,8 @@ footer { margin:16px 0 20px; border-top:1px solid var(--line); padding-top:12px;
 @media (max-width:570px) {
   :root { --pad:14px }
   .brand small,.sample span,.hint { display:none }
-  #cases { max-width:57vw; padding:6px }
+  #cases { max-width:49vw; min-width:0; padding:6px }
+  #gallery { font-size:12px }
   .byline { font-size:11px }
   .console { padding:10px }
   .transport { gap:4px }
@@ -170,6 +191,7 @@ footer { margin:16px 0 20px; border-top:1px solid var(--line); padding-top:12px;
     Ansatz<small>装拆实验室</small>
   </div>
   <label class="sample"><span>装配样例</span><select id="cases" aria-label="装配样例"></select></label>
+  <a hidden id="gallery" href="gallery.html">样本总览</a>
   <span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4M7 12h10"/></svg>轨迹回放</span>
 </header>
 <main>
@@ -177,7 +199,7 @@ footer { margin:16px 0 20px; border-top:1px solid var(--line); padding-top:12px;
     <div class="bar">
       <div>
         <h1 id="title"></h1>
-        <p class="byline"><span id="source"></span> · <span id="parts"></span></p>
+        <p class="byline"><span id="source"></span> · <span id="parts"></span><a id="download" hidden download>下载 STEP</a><a id="record" hidden target="_blank" rel="noopener">规划记录</a></p>
       </div>
       <div class="tools">
         <button id="ghost" title="叠加初始轮廓" aria-label="叠加初始轮廓" aria-pressed="false">
@@ -194,6 +216,8 @@ footer { margin:16px 0 20px; border-top:1px solid var(--line); padding-top:12px;
     <div id="viewport">
       <canvas id="axes" width="160" height="160" aria-hidden="true"></canvas>
       <p id="error" role="alert" hidden>三维视图加载失败，请检查浏览器是否启用了 WebGL。</p>
+      <span id="stage" hidden></span>
+      <p id="loading" role="status" hidden>加载装配模型…</p>
     </div>
     <div class="caption">
       <i class="swatch"></i><span id="active"></span>
@@ -234,6 +258,11 @@ footer { margin:16px 0 20px; border-top:1px solid var(--line); padding-top:12px;
   <aside>
     <div class="intro">
       <div class="heading"><h2 id="sequence">拆卸顺序</h2><span id="count"></span></div>
+      <div id="mode" hidden>
+        <button id="planned" aria-pressed="true">规划回放</button>
+        <button id="relief" hidden aria-pressed="false">让位试算</button>
+        <button id="inspect" aria-pressed="false">阻挡检查</button>
+      </div>
       <p id="description"></p>
     </div>
     <ol id="steps" aria-labelledby="sequence"></ol>
@@ -244,11 +273,11 @@ footer { margin:16px 0 20px; border-top:1px solid var(--line); padding-top:12px;
         <div>本步位移<br><strong id="travel"></strong>mm</div>
         <div>本步转动<br><strong id="turns"></strong>圈</div>
       </div>
-      <h3 class="evidence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l4 4v14H4zM8 9h4M8 13h8M8 17h5"/></svg>验证范围</h3>
+      <h3 class="evidence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l4 4v14H4zM8 9h4M8 13h8M8 17h5"/></svg><span id="scope">验证范围</span></h3>
       <p id="evidence"></p>
       <p id="phase"></p>
     </section>
-    <footer>回放 Ansatz 预先计算的轨迹。装配沿拆卸路径逆向播放。</footer>
+    <footer id="note">回放 Ansatz 预先计算的轨迹。装配沿拆卸路径逆向播放。</footer>
   </aside>
 </main>
 <script id="data" type="application/json">/*DATA*/</script>
