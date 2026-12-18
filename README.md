@@ -36,6 +36,16 @@ coaxial, distance (**anchored**), angle, and fixed.
   external meshing is a negative ratio). The difference is reduced modulo
   `2π` in the single-pose `solve` API.
 
+### Assembly and disassembly preview
+
+The [GrabCAD rotary table lab](scripts/grabcad/README.md) turns two bearing
+supports into an offline 3D replay. `ansatz-planner` orders axial removals
+and reports obstructions. `ansatz-motion` drives the joints, releases
+constraints and records free travel. Replay the accepted segments backwards
+to reassemble. The development CLI and WASM expose `plan` and `sequence`.
+The example uses explicit joint assumptions and sampled axial mesh checks.
+It does not certify continuous collision clearance.
+
 ### Interactive 3D assemblies in 0.5.0
 
 The [helical joint](docs/adr/0014-helical-joint.md) couples axial travel to
@@ -147,7 +157,7 @@ echo '{"entities":[{"id":1,"geometry":{"type":"point2","x":3.0,"y":4.0}}],
 # → (3,4) scaled to distance 10 = (6,8); outcome "converged", dof_remaining 1; exit 0
 ```
 
-CLI exit codes: `0` converged · `1` solve-level failure — `inconsistent` or `not_converged` (full diagnostics still on **stdout**) · `2` tool error (JSON error on **stderr**). "Solver says no" and "tool is broken" are never conflated.
+The CLI exits with `0` for success, `1` for a solve failure or blocked motion or plan (diagnostics on **stdout**), and `2` for a tool error (JSON on **stderr**).
 
 ## Solve report
 

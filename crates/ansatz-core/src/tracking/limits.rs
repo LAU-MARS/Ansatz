@@ -145,6 +145,8 @@ pub(super) fn violations(
 pub(super) fn admit(
     input: &AssemblyInput,
     limits: &Limits,
+    previous: &Coordinates,
+    previous_named: &Coordinates,
 ) -> Result<CompiledAssembly, SolveError> {
     let mut assembly = CompiledAssembly::compile(input.clone())?;
     let tol = input.model.params.tolerance;
@@ -152,8 +154,8 @@ pub(super) fn admit(
     if report.outcome != SolveOutcome::Converged {
         return Err(invalid("Tracking requires a converged initial assembly."));
     }
-    let angles = phases(&report, &Coordinates::new());
-    let named = named_phases(&report, &Coordinates::new());
+    let angles = phases(&report, previous);
+    let named = named_phases(&report, previous_named);
     let hits = violations(limits, &report, &angles, &named, tol)?;
     if hits.is_empty() {
         return Ok(assembly);
@@ -186,8 +188,8 @@ pub(super) fn admit(
         let other = violations(
             limits,
             &candidate,
-            &phases(&candidate, &Coordinates::new()),
-            &named_phases(&candidate, &Coordinates::new()),
+            &phases(&candidate, previous),
+            &named_phases(&candidate, previous_named),
             tol,
         )?;
         if other.is_empty() {

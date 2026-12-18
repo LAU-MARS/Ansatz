@@ -1,6 +1,6 @@
 # Ansatz 架构
 
-本文描述 **0.5.0** 的求解架构、装配运动与增量求解。产品入口见 [README](../README.md)，决策依据见 [ADR 索引](adr/README.md)，阶段目标与验收条件见 [演进路线图](roadmap.md)。
+本文描述 **0.5.0** 的求解架构、装配运动与增量求解，以及开发版新增的装拆规划与回放。产品入口见 [README](../README.md)，决策依据见 [ADR 索引](adr/README.md)，阶段目标与验收条件见 [演进路线图](roadmap.md)。
 
 ## 1. 系统边界与依赖
 
@@ -20,6 +20,8 @@ flowchart TB
         WASM[ansatz-wasm<br/>wasm-bindgen 与 JS 转换]
         NAPI[ansatz-node<br/>napi-rs 与 JS 转换]
         CLI[ansatz-cli<br/>stdin / stdout / stderr / exit]
+        Planner[ansatz-planner<br/>拆卸顺序与阻挡诊断]
+        Motion[ansatz-motion<br/>动作执行与轨迹记录]
         Core[ansatz-core<br/>验证、求解、诊断]
         Types[model / report<br/>共享数据契约]
         Math[libm + nalgebra<br/>纯 Rust 数学与密集 SVD]
@@ -30,6 +32,8 @@ flowchart TB
         Corpus[corpus/cases<br/>model + expected]
     end
     RustHost -->|类型化调用| Core
+    RustHost --> Planner
+    RustHost --> Motion
     CHost -->|UTF-8 JSON| FFI
     Browser -->|对象或 JSON 字符串| WASM
     NodeHost -->|对象或 JSON 字符串| NAPI
@@ -38,6 +42,12 @@ flowchart TB
     WASM --> Core
     NAPI --> Core
     CLI --> Core
+    CLI --> Planner
+    CLI --> Motion
+    WASM --> Planner
+    WASM --> Motion
+    Planner -->|共享错误类型| Core
+    Motion -->|连续关节驱动| Core
     Core --> Types
     Core --> Math
     Harness --> Eval
@@ -62,6 +72,8 @@ flowchart TB
 | `ansatz-core::assembly` | 刚体参数布局、约束块、解析雅可比、LM、关节测量与局部诊断 | [assembly.rs](../crates/ansatz-core/src/assembly.rs)、[assembly_test.rs](../crates/ansatz-core/tests/assembly_test.rs)、[robot_test.rs](../crates/ansatz-core/tests/robot_test.rs) |
 | `ansatz-core::so3` | Rodrigues 旋转、局部旋转增量复合、确定性三维运算 | [so3.rs](../crates/ansatz-core/src/so3.rs)、[regression_test.rs](../crates/ansatz-core/tests/regression_test.rs) |
 | `ansatz-core::linalg` | 平移/旋转列三元组均衡、有界 SVD、阻尼伪逆、秩与条件估计 | [linalg.rs](../crates/ansatz-core/src/linalg.rs)，包括模块内预算和有限数测试 |
+| `ansatz-planner` | 轴向拆出顺序、先拆条件和各方向阻挡件 | [实现](../crates/ansatz-planner/src/lib.rs)、[规划测试](../crates/ansatz-planner/tests/planner.rs) |
+| `ansatz-motion` | 刚体装拆动作、释放约束与可逆轨迹 | [实现](../crates/ansatz-motion/src/lib.rs)、[样例复核](../scripts/grabcad/verify.py) |
 | `ansatz-ffi` | C ABI、UTF-8 JSON、错误信封及返回字符串回收 | [lib.rs](../crates/ansatz-ffi/src/lib.rs)、[ansatz.h](../crates/ansatz-ffi/include/ansatz.h)、[ffi_smoke.py](../crates/ansatz-ffi/smoke/ffi_smoke.py) |
 | `ansatz-wasm` | JS 对象/字符串转换、单线程 WASM、npm 包 | [lib.rs](../crates/ansatz-wasm/src/lib.rs)、[类型声明](../crates/ansatz-wasm/types/ansatz.d.ts)、[node smoke](../crates/ansatz-wasm/smoke/node.mjs) |
 | `ansatz-node` | napi-rs 原生 JS 对象/字符串 API | [lib.rs](../crates/ansatz-node/src/lib.rs)、[native smoke](../crates/ansatz-node/smoke/native.mjs) |
@@ -94,7 +106,7 @@ FFI、WASM 和 Node 共用 `report.rs` 中的信封形状：
 
 上面的 `<SolveReport>` 表示符合完整契约的报告对象。`ok` 表示调用是否获得求解报告，**不表示几何是否求解成功**；`result.outcome = "inconsistent"` 仍使用 `ok:true`。JS 的结构化入口和文本入口是两种编码方式，不是两套数学实现。
 
-CLI 不套 Envelope，其业务退出码契约如下。自动化消费者必须同时读取退出码和对应输出流。
+CLI 的 `solve` 命令直接输出报告。自动化消费者必须同时读取退出码和对应输出流。
 
 | 退出码 | 含义 | 输出 |
 |---|---|---|
@@ -103,6 +115,8 @@ CLI 不套 Envelope，其业务退出码契约如下。自动化消费者必须�
 | `2` | 工具错误，例如 `invalid_json`、`invalid_model`、`unsupported_constraint` | stderr：`{"kind":"...","message":"..."}`，即工具错误负载；stdout 无求解报告 |
 
 这里的工具错误负载由共享 `ErrorPayload` 描述，CLI 自身还可能产生 `io_error`、`serialization`。C ABI 的 solve/free 边界拦截 Rust unwind；宿主仍须遵守有效指针与字符串所有权契约。
+
+开发版的 `plan` 和 `sequence` 在 CLI 中用退出码 `0` 和 `1` 分别表示完成和受阻，均向 stdout 写报告。工具错误仍为 `2`。WASM 对受阻请求返回 `ok:true` 和 `result.complete=false`。Node 原生壳及 C ABI 暂未提供这两个入口。
 
 ## 3. 一次 solve 的内部流程
 
@@ -226,8 +240,8 @@ Stage A 的实际行为是评测当前候选、追加 `baseline` 谱系、扫描
 |---|---|---|
 | 产品 Linux lint | `cargo fmt --all -- --check`、Clippy `-D warnings`、主 workspace 测试 | [ci.yml](../.github/workflows/ci.yml)，`lint` |
 | 原生矩阵 | Linux x86-64、macOS aarch64、Windows MSVC 构建及测试；Linux 另跑 Node 原生壳冒烟 | [ci.yml](../.github/workflows/ci.yml)，`native` |
-| WASM | 默认功能关闭的 core `no_std` 检查、wasm-pack web/nodejs 构建、Node 位级冒烟 | [ci.yml](../.github/workflows/ci.yml)，`wasm` |
-| Schema 漂移 | CLI 从 Rust 类型再生 Model/SolveReport Schema，与已提交文件 diff | [ci.yml](../.github/workflows/ci.yml)，`schema-drift` |
+| WASM | core 及两个装拆库的 `no_std` 检查、wasm-pack web/nodejs 构建、Node 位级冒烟 | [ci.yml](../.github/workflows/ci.yml)，`wasm` |
+| Schema 漂移 | CLI 从 Rust 类型再生模型、求解、运动和装拆契约，与已提交文件 diff | [ci.yml](../.github/workflows/ci.yml)，`schema-drift` |
 | 独立评测 | Release CLI 构建、evolve fmt/Clippy/test、全部公开案例两次黑盒评测 | [ci.yml](../.github/workflows/ci.yml)，`evolve-eval` |
 | OHOS 探索 | nightly `build-std` 对 FFI 的目标检查；`continue-on-error`，不承担链接或交付证明 | [ci.yml](../.github/workflows/ci.yml)，`ohos` |
 | npm 发布 | `v*` 标签校验包版本，整理 WASM 包，发布前运行 WASM 位级及错误路径冒烟；另有手动触发 | [npm-publish.yml](../.github/workflows/npm-publish.yml)、[npm-prepare.mjs](../scripts/npm-prepare.mjs) |
@@ -332,6 +346,27 @@ flowchart LR
 
 图中临时约束只影响选解。原模型的自由度、计入等值限位的自由度和停步处局部秩分别报告。
 详见 [ADR 0013](adr/0013-loop-reliability.md)。
+
+### 装拆规划与回放（开发版）
+
+```mermaid
+flowchart LR
+    G[零件包围盒、方向与阻挡证据] --> P[plan 拆出顺序]
+    P --> H[宿主编排动作]
+    J[显式关节与行程限位] --> H
+    H --> S[sequence 逐步执行]
+    S --> D[drive 连续求解]
+    S --> R[release 解除约束并重建会话]
+    S --> T[translate 脱离后自由平移]
+    D --> F[完整动作的段与帧]
+    R --> F
+    T --> F
+    F --> V[正向拆卸或逆序回装]
+```
+
+[`plan` 输入](../schema/plan-input.schema.json)只描述直线拆出条件。[规划报告](../schema/plan-report.schema.json)区分扫掠包围盒与宿主提供的阻挡集。
+宿主结合装配模型和规划结果生成[`sequence` 输入](../schema/sequence-input.schema.json)。[轨迹报告](../schema/sequence-report.schema.json)保留完整动作，受阻时回到该动作开始前的状态。
+逆序回放复用原轨迹。几何阻挡与关节驱动分别验证，均不保证全程无碰撞。详见 [ADR 0015](adr/0015-disassembly-planning-and-playback.md)。
 
 ## 7. 已知缺口与未来职责
 

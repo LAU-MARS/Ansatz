@@ -17,6 +17,8 @@ crate-type = ["cdylib", "rlib"]
 wasm-opt = false
 
 [dependencies]
+ansatz-motion = { workspace = true }
+ansatz-planner = { workspace = true }
 ansatz-core = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PlanReport",
+  "type": "object",
+  "properties": {
+    "blocked": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BlockedPart"
+      }
+    },
+    "complete": {
+      "description": "所有非固定件均已拆出。false 只表示给定方向和阻挡关系下无法继续。",
+      "type": "boolean"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PlanStep"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "complete",
+    "steps",
+    "blocked"
+  ],
+  "$defs": {
+    "BlockedDirection": {
+      "type": "object",
+      "properties": {
+        "axis": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int8",
+            "maximum": 127,
+            "minimum": -128
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "blockers": {
+          "description": "当前仍在场景中的阻挡件。只有先后关系未满足时可为空。",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "axis",
+        "source",
+        "blockers"
+      ]
+    },
+    "BlockedPart": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "directions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlockedDirection"
+          }
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "after",
+        "directions"
+      ]
+    },
+    "PlanStep": {
+      "type": "object",
+      "properties": {
+        "axis": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int8",
+            "maximum": 127,
+            "minimum": -128
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "distance": {
+          "type": "number",
+          "format": "double"
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "offset": {
+          "description": "从装配位置开始的世界坐标平移量。",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "axis",
+        "distance",
+        "offset",
+        "source"
+      ]
+    },
+    "Source": {
+      "type": "string",
+      "enum": [
+        "swept_aabb",
+        "host"
+      ]
+    }
+  }
+}

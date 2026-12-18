@@ -15,6 +15,7 @@
 | 评测器、提案投递箱和谱系目前实际能做什么 | [evolve 实验区](../evolve/README.zh-CN.md) |
 | 如何查看六阶段三维交互、批测结果与失败反例 | [Fusion 360 与空间闭环实验室](../scripts/fusion360/README.md) |
 | 如何选择装配分支、保持连续运动并阻止跨越不可达区 | [空间闭环的分支选择与追踪](adr/0011-spatial-assembly-branches.md) |
+| 如何规划拆卸、释放约束并逆序回装 | [装拆语义](adr/0015-disassembly-planning-and-playback.md) / [GrabCAD 双轴转台实验](../scripts/grabcad/README.md) |
 | 输入输出字段和允许的数据形状 | [模型 Schema](../schema/model.schema.json) / [报告 Schema](../schema/solve-report.schema.json) |
 
 ## 文档基线与状态
@@ -32,6 +33,7 @@
 | 回归与裁判 | 数值反例、位级 parity、完整报告检查及独立几何可行性检查 |
 | 演进实验区 | Stage A：评测当前二进制、归档基线、扫描并列出提案 |
 | 装配运动与增量求解 | 子步主被动限位、跨圈传动、平面四杆、球面四杆与 RSSR 分支追踪、显式刚接和分量缓存已接入 Rust、CLI 和 WASM |
+| 装拆动画（开发版） | `plan` 规划单件轴向拆出，`sequence` 执行驱动、约束释放和自由平移。支持 Rust、CLI 和 WASM |
 | 一般 2D、通用拖拽、稀疏后端、自动提案应用和在线 CAD 适配 | 计划，详见 roadmap |
 
 “已采纳”描述决策状态；具体能力是否已实现，应查看 ADR 的实施状态和

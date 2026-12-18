@@ -350,3 +350,89 @@ export interface TrackedPath {
 }
 export type TrackedEnvelope = ReportEnvelope<TrackedReport>;
 export type TrackedPathEnvelope = ReportEnvelope<TrackedPath>;
+
+/** plan() 按初始装配的世界坐标轴逐件拆出，完成一步后移除该零件。 */
+export type PlanAxis = [1 | -1, 0, 0] | [0, 1 | -1, 0] | [0, 0, 1 | -1];
+export interface PlanDirection {
+  axis: PlanAxis;
+  /** 缺省或 null 使用包围盒检查。显式数组完整替代检查，[] 由宿主声明畅通。 */
+  blockers?: EntityId[] | null;
+  /** 从装配位置到整个零件退出初始装配包围盒的行程，可显式加长。 */
+  distance?: number | null;
+}
+export interface PlanPart {
+  id: EntityId;
+  min: [number, number, number];
+  max: [number, number, number];
+  fixed?: boolean;
+  after?: EntityId[];
+  /** 缺省或空数组允许六个方向。 */
+  directions?: PlanDirection[];
+}
+export interface PlanInput {
+  parts: PlanPart[];
+  /** 拆出后与初始装配包围盒的轴向间距。 */
+  clearance: number;
+}
+export type PlanSource = 'swept_aabb' | 'host';
+export interface PlanStep {
+  id: EntityId;
+  axis: PlanAxis;
+  distance: number;
+  offset: [number, number, number];
+  source: PlanSource;
+}
+export interface BlockedPart {
+  id: EntityId;
+  after: EntityId[];
+  directions: { axis: PlanAxis; source: PlanSource; blockers: EntityId[] }[];
+}
+export interface PlanReport {
+  complete: boolean;
+  steps: PlanStep[];
+  blocked: BlockedPart[];
+}
+export type PlanEnvelope = ReportEnvelope<PlanReport>;
+
+/** sequence() 只在 drive 段求解。release 在帧边界移除约束，translate 平移已脱离的零件。 */
+export type SequenceStep =
+  | { action: 'drive'; joint_id: number; coordinate?: Coordinate | null; target: number; duration_ms: number }
+  | { action: 'release'; constraints: number[] }
+  | { action: 'translate'; id: EntityId; offset: [number, number, number]; duration_ms: number };
+export interface SequenceInput {
+  model: AnsatzModel;
+  limits?: TrackingInput['limits'];
+  steps: SequenceStep[];
+}
+export interface BodyPose {
+  id: EntityId;
+  translation: [number, number, number];
+  /** 世界坐标系绝对旋转向量，弧度。 */
+  rotation: [number, number, number];
+}
+export interface SequenceFrame {
+  /** 段内归一化时间，使用 SLERP 插值相邻姿态。 */
+  t: number;
+  /** 当前段中改变的零件，未列出的保持位置。 */
+  poses: BodyPose[];
+}
+export interface SequenceSegment {
+  step: number;
+  duration_ms: number;
+  frames: SequenceFrame[];
+  max_residual: number | null;
+}
+export interface BlockedStep {
+  step: number;
+  constraints: number[];
+  stopped: TrackedReport['stopped'];
+  blocking_joint: number | null;
+}
+export interface SequenceReport {
+  complete: boolean;
+  /** 仅包含已完成的操作。装入时倒序播放段和帧。 */
+  segments: SequenceSegment[];
+  blocked: BlockedStep | null;
+  final_poses: BodyPose[];
+}
+export type SequenceEnvelope = ReportEnvelope<SequenceReport>;

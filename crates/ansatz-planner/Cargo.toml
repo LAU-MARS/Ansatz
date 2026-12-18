@@ -1,0 +1,21 @@
+[package]
+name = "ansatz-planner"
+description = "Deterministic straight-line disassembly planning and blocker diagnostics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+schema = ["dep:schemars"]
+
+[dependencies]
+ansatz-core = { workspace = true }
+libm = { workspace = true }
+serde = { workspace = true, features = ["alloc", "derive"] }
+schemars = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

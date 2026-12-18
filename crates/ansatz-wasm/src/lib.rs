@@ -1,6 +1,6 @@
 //! Ansatz wasm 壳：wasm-bindgen，产出带 .d.ts 的 npm 包（wasm-pack）。
 //!
-//! 只做类型转换与错误映射，不含数学逻辑（求解全部在 ansatz-core）。
+//! 只做类型转换与错误映射，不含数学逻辑。
 //!
 //! ## 线程契约
 //!
@@ -80,6 +80,24 @@ fn result_to_js<T: Serialize>(result: Result<T, SolveError>) -> JsValue {
     match result {
         Ok(report) => envelope_to_js(&ReportEnvelope::ok(report)),
         Err(e) => envelope_to_js(&Envelope::from_solve_error(&e)),
+    }
+}
+
+/// Plan axial removals. A blocked prefix is a successful report with complete=false.
+#[wasm_bindgen]
+pub fn plan(request: &JsValue) -> JsValue {
+    match from_value::<ansatz_planner::PlanInput>(request.clone()) {
+        Ok(input) => result_to_js(ansatz_planner::plan(&input)),
+        Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+    }
+}
+
+/// Evaluate an assembly sequence and return its reversible rigid-body frames.
+#[wasm_bindgen]
+pub fn sequence(request: &JsValue) -> JsValue {
+    match from_value::<ansatz_motion::SequenceInput>(request.clone()) {
+        Ok(input) => result_to_js(ansatz_motion::sequence(&input)),
+        Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
     }
 }
 

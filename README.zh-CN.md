@@ -40,6 +40,12 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
   `θ_b = ratio · θ_a`（齿轮/带轮，外啮合为负速比），差值按 `2π` 折回；
   单次 `solve` 保留主值语义。
 
+### 装拆动画预览
+
+[GrabCAD 双轴转台实验室](scripts/grabcad/README.md)可离线回放左右两个轴承座的拆卸和回装。
+`ansatz-planner` 规划轴向拆出顺序并报告阻挡件，`ansatz-motion` 记录关节驱动、约束释放与脱离后的平移。
+开发版 CLI 与 WASM 提供 `plan` 和 `sequence`。样例使用显式关节假设与轴向网格采样，回装沿原轨迹逆序播放，未验证全程无碰撞。
+
 ### 0.5.0 的三维装配交互
 
 [螺旋副](docs/adr/0014-helical-joint.md) 使用有符号导程 `lead`（模型长度/圈）联动连续转角与轴向进给。
@@ -119,6 +125,8 @@ ansatz/
 ├── Cargo.toml            # workspace 根 + [profile.release]（位级可复现性，见注释）
 ├── crates/
 │   ├── ansatz-core/      # 纯算法，no_std 友好，不依赖任何宿主相关 crate
+│   ├── ansatz-planner/   # 轴向拆出顺序与阻挡诊断
+│   ├── ansatz-motion/    # 关节驱动、释放与可逆装拆轨迹
 │   ├── ansatz-ffi/       # C ABI（cdylib + staticlib），cbindgen 生成 include/ansatz.h
 │   ├── ansatz-wasm/      # wasm-bindgen，产出带 .d.ts 的 npm 包；smoke/ 含 Node 脚本与单文件 HTML
 │   ├── ansatz-node/      # napi-rs，Node 原生路径
@@ -168,8 +176,8 @@ echo '{"entities":[{"id":1,"geometry":{"type":"point2","x":3.0,"y":4.0}}],
 
 | 退出码 | 含义 | 输出 |
 |---|---|---|
-| 0 | `converged`：返回位形满足全部约束（可能仍有剩余自由度或冗余，见诊断） | 报告 JSON → stdout |
-| 1 | 求解层失败（`inconsistent` / `not_converged`），完整诊断照常 | 报告 JSON → stdout |
+| 0 | 求解收敛或请求已完成 | 报告 JSON → stdout |
+| 1 | 求解失败、运动或规划受阻，保留诊断 | 报告 JSON → stdout |
 | 2 | 工具错误（非法 JSON / 模型无效 / 能力未实现） | 错误 JSON `{kind, message}` → stderr |
 
 ## npm 安装（ansatz-wasm）

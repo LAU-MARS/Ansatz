@@ -8,6 +8,8 @@ authors.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+ansatz-motion = { workspace = true, features = ["schema"] }
+ansatz-planner = { workspace = true, features = ["schema"] }
 ansatz-core = { workspace = true, features = ["serde", "schema"] }
 clap = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true }

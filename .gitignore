@@ -1,6 +1,7 @@
 /target
 # Fusion 360 research data, generated assemblies and local verification results
 /local-data/fusion360/
+/local-data/grabcad/
 **/pkg
 **/pkg-web
 **/pkg-node

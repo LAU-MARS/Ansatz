@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>装拆实验室 · Ansatz</title>
+<!--LICENSE-->
+<style>
+:root {
+  color-scheme:light;
+  --ink:#112f42; --muted:#536b7c; --line:#dce6ec; --teal:#067568;
+  --mono:"Cascadia Mono",Consolas,monospace;
+  --pad:clamp(18px,2.2vw,36px);
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p,ol { margin:0 }
+body { font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink); background:#f1f6f9 }
+button,select,input { font:inherit; color:inherit; cursor:pointer; margin:0 }
+button,select { background:white; border:1px solid var(--line); padding:7px 12px; border-radius:8px }
+button:hover:not(:disabled),select:hover { border-color:#adc1cd; background:#f4f9fb }
+button:disabled { opacity:.36; cursor:default }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid #42b9f1; outline-offset:2px }
+button,header,.brand,.sample,.tag,.bar,.tools,.time,.transport,.track,.status,.heading,.readings,.caption {
+  display:flex; align-items:center; gap:9px;
+}
+button { justify-content:center; white-space:nowrap; font-size:13px }
+button[aria-pressed=true] { color:var(--teal); border-color:#7ecabd; background:#e7f7f3 }
+svg { display:block; width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round; stroke-linecap:round; flex:none }
+[hidden] { display:none!important }
+header { background:#102b3b; color:white; padding:0 var(--pad); height:64px; gap:26px }
+.brand { font-size:23px; letter-spacing:-.5px; font-weight:650; white-space:nowrap }
+.brand svg { width:33px; height:33px; color:#68e6ca }
+.brand small { font-size:14px; font-weight:400; color:#cde0eb; letter-spacing:.05em; border-left:1px solid #4b626f; padding-left:16px; margin-left:7px }
+.sample { margin-left:auto; color:#b7cfdb; font-size:13px; min-width:0 }
+#cases { background:#1d4053; color:white; border-color:#37596d; max-width:32vw; text-overflow:ellipsis }
+#cases:hover { border-color:#74bbae }
+.tag { font-size:13px; color:#8ee5d2; white-space:nowrap; gap:7px }
+.tag svg { width:16px; height:16px }
+main { display:grid; grid-template-columns:minmax(0,1fr) clamp(342px,28vw,406px); height:calc(100dvh - 64px); min-height:620px }
+.lab { display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; min-width:0; background:radial-gradient(ellipse at 46% 40%,#fff 6%,#f3f8fb 60%,#e3edf3) }
+.bar,.heading,.caption,.transport { justify-content:space-between }
+.bar { padding:var(--pad) var(--pad) 0; align-items:flex-start }
+h1 { font-size:clamp(19px,1.6vw,26px); line-height:1.3; letter-spacing:.01em }
+.byline,.caption { color:var(--muted); font-size:12px }
+.byline { margin-top:6px; overflow-wrap:anywhere }
+.byline a { color:var(--teal); text-decoration:none }
+.byline a:hover { text-decoration:underline }
+.tools { gap:7px }
+#viewport { position:relative; overflow:hidden }
+#viewport>canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab }
+#viewport>canvas:active { cursor:grabbing }
+#viewport #axes { width:80px; height:80px; left:calc(var(--pad) - 3px); top:auto; bottom:2px; pointer-events:none }
+#error { position:absolute; inset:30% 10%; text-align:center; color:#98480f }
+.caption { padding:7px var(--pad) 13px }
+.swatch { width:10px; height:10px; border-radius:3px; background:#ec8737; flex:none }
+#active { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#focus { margin-right:auto; padding:4px 8px; color:var(--teal); font-size:12px; gap:5px }
+#focus svg { width:15px; height:15px }
+.console { background:#ffffffed; border:1px solid #d9e4eb; box-shadow:0 6px 24px #14344e0c; margin:0 var(--pad) var(--pad); border-radius:15px; padding:15px 20px 13px }
+.transport { gap:8px }
+.transport button { height:39px }
+.icon { padding:0; width:37px }
+#play { background:var(--teal); color:white; font-weight:600; min-width:104px; border-color:var(--teal) }
+#play:hover { background:#075f55 }
+#play svg { width:16px; height:16px; stroke-width:1.3; fill:currentColor }
+#play[aria-pressed=false] .pause,#play[aria-pressed=true] .play { display:none }
+#speed { font:14px var(--mono); height:39px; padding:0 6px; margin-left:auto }
+.track { margin-top:13px; gap:14px }
+.time { color:var(--muted); font:13px var(--mono); gap:6px }
+#elapsed { color:var(--teal); font-weight:700 }
+.rail { flex:1; display:flex; align-items:center; position:relative; height:24px }
+#timeline { appearance:none; width:100%; height:24px; position:relative; background:transparent; z-index:1 }
+#timeline::-webkit-slider-thumb { appearance:none; width:15px; height:15px; border-radius:50%; border:2px solid white; box-shadow:0 0 0 1px #067568; background:var(--teal) }
+#timeline::-moz-range-thumb { width:11px; height:11px; border-radius:50%; border:2px solid white; box-shadow:0 0 0 1px #067568; background:var(--teal) }
+#scale { position:absolute; left:7.5px; right:7.5px; height:5px; border-radius:5px; background:linear-gradient(to right,var(--teal) var(--progress),#dbe6ec var(--progress)) }
+#scale i { position:absolute; top:-2px; border-radius:50%; width:9px; height:9px; margin-left:-4.5px; border:2px solid #9db3bf; background:white }
+#scale .passed { border-color:var(--teal) }
+aside { background:white; border-left:1px solid var(--line); min-width:0; display:flex; flex-direction:column; overflow:auto; padding:0 clamp(19px,1.8vw,29px) }
+.intro { padding:24px 0 14px }
+h2 { font-size:18px }
+#count { font-size:12px; color:var(--teal); background:#eaf6f4; border-radius:5px; padding:3px 9px }
+#description,#detail,#evidence { font-size:13px; color:var(--muted); margin-top:8px; overflow-wrap:anywhere }
+#steps { list-style:none; padding:3px; margin:0 -3px; min-height:129px; overflow:auto; flex:1; scrollbar-width:thin; scrollbar-color:#c3d3db transparent }
+#steps button { width:100%; border-radius:9px; border:1px solid transparent; padding:clamp(6px,calc(3dvh - 16px),11px) 10px; gap:12px; justify-content:flex-start; text-align:left; white-space:normal }
+#steps li+li { margin-top:3px }
+#steps button:hover { background:#f1f6f9 }
+#steps button[aria-current=step] { background:#fff5eb; border-color:#f4d0b1; color:#8d400c }
+#steps b { font:600 13px var(--mono); color:var(--muted); background:#edf3f6; width:30px; height:30px; border-radius:50%; flex:none; display:grid; place-items:center }
+#steps [aria-current=step] b { background:#ce681f; color:white }
+#steps .done b { background:#def4ef; color:var(--teal) }
+#steps span { font-size:14px; font-weight:550; overflow-wrap:anywhere }
+#steps small { font:12px var(--mono); margin-left:auto; color:var(--muted); flex:none }
+.info { border-top:1px solid var(--line); padding:18px 0 0; margin-top:15px }
+.status { gap:7px; color:var(--teal); font-size:12px }
+.status::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor }
+h3 { font-size:15px }
+.readings { margin:14px 0 18px; border-radius:9px; background:#f3f7f9; padding:12px 14px; font-size:12px; color:var(--muted) }
+.readings>div { width:50% }
+.readings>div+div { border-left:1px solid #d9e3e9; padding-left:17px }
+.readings strong { display:inline-block; color:var(--ink); font:600 20px/1.45 var(--mono); margin:3px 5px 0 0 }
+.evidence { display:flex; align-items:center; font-size:13px; gap:6px }
+.evidence svg { width:16px; color:var(--teal) }
+#phase { margin-top:5px; font-size:12px; color:var(--teal) }
+footer { margin:16px 0 20px; border-top:1px solid var(--line); padding-top:12px; font-size:12px; color:var(--muted) }
+@media (max-height:865px) and (min-width:821px) {
+  #steps button { padding-block:4px }
+  .intro { padding:19px 0 10px }
+  .info { padding-top:14px; margin-top:11px }
+  footer { margin:12px 0 15px }
+}
+@media (max-height:700px) and (min-width:821px) {
+  main { min-height:515px }
+  .bar,.intro { padding-top:14px }
+  .info { padding-top:10px; margin-top:10px }
+  .readings { margin:10px 0; padding:8px 12px }
+  footer { margin:10px 0; padding-top:8px }
+}
+@media (max-width:1020px) {
+  .tools button { padding:8px }
+  .tools span { display:none }
+  .transport { gap:6px }
+  .transport button { padding:0 9px }
+  .console { padding:12px 14px }
+}
+@media (max-width:820px) {
+  header { height:56px; gap:12px }
+  .brand { font-size:20px }
+  .brand svg { width:28px; height:28px }
+  main { display:block; height:auto; min-height:0 }
+  .lab { height:clamp(465px,71dvh,690px) }
+  aside { border-left:none; border-top:1px solid var(--line); padding:0 var(--pad) }
+  .intro { padding:18px 0 12px }
+  #steps { flex:initial; min-height:0; max-height:276px }
+  #cases { max-width:45vw }
+  .tag { display:none }
+}
+@media (max-width:570px) {
+  :root { --pad:14px }
+  .brand small,.sample span,.hint { display:none }
+  #cases { max-width:57vw; padding:6px }
+  .byline { font-size:11px }
+  .console { padding:10px }
+  .transport { gap:4px }
+  .transport button { height:35px; padding:0 7px; gap:5px }
+  .transport .icon { width:31px; padding:0 }
+  #speed { padding:0 2px; height:35px; font-size:12px; width:63px }
+  #play { min-width:79px }
+  #reverse svg { display:none }
+  .track { gap:10px; margin-top:7px }
+  .time { font-size:12px; gap:3px }
+  .caption { padding:3px var(--pad) 10px }
+  #viewport #axes { width:58px; height:58px; left:10px }
+}
+@media (max-width:365px) {
+  h1 { font-size:16px }
+  .tools { gap:4px }
+  .tools button { padding:6px }
+  .transport button { padding:0 5px; font-size:12px }
+  .transport .icon { width:27px }
+  #speed { width:56px }
+  #play { min-width:63px }
+  #play svg { display:none }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path d="m14 2 11 6-11 6L3 8zM3 8v12l11 6 11-6V8M14 14v12M3 14l11 6 11-6"/></svg>
+    Ansatz<small>装拆实验室</small>
+  </div>
+  <label class="sample"><span>装配样例</span><select id="cases" aria-label="装配样例"></select></label>
+  <span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4M7 12h10"/></svg>轨迹回放</span>
+</header>
+<main>
+  <section class="lab" aria-label="三维装拆动画">
+    <div class="bar">
+      <div>
+        <h1 id="title"></h1>
+        <p class="byline"><span id="source"></span> · <span id="parts"></span></p>
+      </div>
+      <div class="tools">
+        <button id="ghost" title="叠加初始轮廓" aria-label="叠加初始轮廓" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/><path stroke-dasharray="2 3" d="M12 2v10l-9 5m9-5 9 5"/></svg><span>初始轮廓</span>
+        </button>
+        <button id="flip" title="翻面查看" aria-label="翻面查看">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 5 0 0 1 18 0m0 0-3-3m3 3 2-3M21 12a9 5 0 0 1-18 0M12 3v18"/></svg><span>翻面</span>
+        </button>
+        <button id="fit" title="适配视图" aria-label="适配视图">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M8 8h8v8H8z"/></svg><span>适配视图</span>
+        </button>
+      </div>
+    </div>
+    <div id="viewport">
+      <canvas id="axes" width="160" height="160" aria-hidden="true"></canvas>
+      <p id="error" role="alert" hidden>三维视图加载失败，请检查浏览器是否启用了 WebGL。</p>
+    </div>
+    <div class="caption">
+      <i class="swatch"></i><span id="active"></span>
+      <button id="focus" title="放大并跟随当前零件" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>跟随零件
+      </button>
+      <span class="hint">拖动旋转　右键平移　滚轮缩放</span>
+    </div>
+    <div class="console">
+      <div class="transport">
+        <button id="play" aria-pressed="false">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path class="play" d="M4 2l11 7-11 7z"/><path class="pause" d="M4 3h3v12H4zM11 3h3v12h-3z"/></svg>
+          <span id="playLabel">播放拆卸</span>
+        </button>
+        <button id="reverse" aria-pressed="false" title="切换播放方向">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-4-4M21 16H3l4 4"/></svg>
+          <span id="reverseLabel">装配</span>
+        </button>
+        <button class="icon" id="previous" aria-label="上一步" title="上一步">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5 9 12l10 7z"/></svg>
+        </button>
+        <button class="icon" id="next" aria-label="下一步" title="下一步">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l10 7-10 7z"/></svg>
+        </button>
+        <button class="icon" id="reset" aria-label="复位" title="复位">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 2 8"/></svg>
+        </button>
+        <select id="speed" aria-label="回放速度" title="回放速度">
+          <option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+        </select>
+      </div>
+      <div class="track">
+        <div class="rail"><div id="scale"></div><input id="timeline" aria-label="回放进度" type="range" min="0" value="0" step="1"></div>
+        <div class="time"><span id="elapsed"></span> / <span id="total"></span></div>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="intro">
+      <div class="heading"><h2 id="sequence">拆卸顺序</h2><span id="count"></span></div>
+      <p id="description"></p>
+    </div>
+    <ol id="steps" aria-labelledby="sequence"></ol>
+    <section class="info">
+      <div class="heading"><h3 id="operation"></h3><span class="status" id="status"></span></div>
+      <p id="detail"></p>
+      <div class="readings">
+        <div>本步位移<br><strong id="travel"></strong>mm</div>
+        <div>本步转动<br><strong id="turns"></strong>圈</div>
+      </div>
+      <h3 class="evidence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l4 4v14H4zM8 9h4M8 13h8M8 17h5"/></svg>验证范围</h3>
+      <p id="evidence"></p>
+      <p id="phase"></p>
+    </section>
+    <footer>回放 Ansatz 预先计算的轨迹。装配沿拆卸路径逆向播放。</footer>
+  </aside>
+</main>
+<script id="data" type="application/json">/*DATA*/</script>
+<!--BUNDLE-->
+</body>
+</html>

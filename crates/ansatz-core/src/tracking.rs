@@ -297,7 +297,24 @@ pub struct MotionSession {
 impl MotionSession {
     /// Compile once and measure initial principal angles. As with incremental
     /// drives, changing the driven joint retains previously set targets.
-    pub fn compile(mut input: TrackingInput) -> Result<Self, SolveError> {
+    pub fn compile(input: TrackingInput) -> Result<Self, SolveError> {
+        Self::compile_with_phases(input, &Coordinates::new(), &Coordinates::new())
+    }
+
+    /// Rebuild after removing constraints at the current pose. Surviving
+    /// revolute and cylindrical IDs must refer to the same axes and references.
+    /// Keep their turn counts when checking limits and interpreting absolute
+    /// targets. Previous temporary drives, loop seeds and branch selections
+    /// are scoped to the old topology.
+    pub fn recompile_after_release(&self, input: TrackingInput) -> Result<Self, SolveError> {
+        Self::compile_with_phases(input, &self.angles, &self.named_angles)
+    }
+
+    fn compile_with_phases(
+        mut input: TrackingInput,
+        previous: &Coordinates,
+        previous_named: &Coordinates,
+    ) -> Result<Self, SolveError> {
         let tolerance = input.model.params.tolerance;
         input.model.params.max_iterations = input.model.params.max_iterations.min(256);
         let limits = limits::collect(&input.model, input.limits)?;
@@ -307,6 +324,8 @@ impl MotionSession {
                 welds: input.welds,
             },
             &limits,
+            previous,
+            previous_named,
         )?;
         let locks = limits
             .iter()
@@ -316,7 +335,7 @@ impl MotionSession {
             })
             .collect();
         let report = assembly.snapshot();
-        let angles = phases(&report, &Coordinates::new());
+        let angles = phases(&report, previous);
         let graph = Linkages::new(&input.model, &assembly);
         let helical_leads = input
             .model
@@ -334,7 +353,7 @@ impl MotionSession {
             assembly,
             graph,
             helical_leads,
-            named_angles: named_phases(&report, &Coordinates::new()),
+            named_angles: named_phases(&report, previous_named),
             reference: report.entities,
             selected: None,
             started: false,
@@ -451,7 +470,7 @@ impl MotionSession {
     }
 
     pub fn drive(&mut self, id: u32, target: f64) -> Result<TrackedReport, SolveError> {
-        self.advance(id, None, target, |_, _, _| {})
+        self.drive_observed(id, None, target, |_, _, _| {})
     }
 
     pub fn coordinate_value(&self, id: u32, channel: Coordinate) -> Result<f64, SolveError> {
@@ -469,7 +488,7 @@ impl MotionSession {
         channel: Coordinate,
         target: f64,
     ) -> Result<TrackedReport, SolveError> {
-        self.advance(id, Some(channel), target, |_, _, _| {})
+        self.drive_observed(id, Some(channel), target, |_, _, _| {})
     }
 
     /// Opt-in trace includes every accepted pose; rejected trials never escape.
@@ -493,7 +512,7 @@ impl MotionSession {
         target: f64,
     ) -> Result<TrackedPath, SolveError> {
         let mut frames = Vec::new();
-        let result = self.advance(id, channel, target, |applied, report, branches| {
+        let result = self.drive_observed(id, channel, target, |applied, report, branches| {
             frames.push(TrackingFrame {
                 branches: branches.to_vec(),
                 applied,
@@ -502,7 +521,11 @@ impl MotionSession {
         })?;
         Ok(TrackedPath { result, frames })
     }
-    fn advance(
+
+    /// Stream accepted substeps without retaining a full report for every frame.
+    /// A stopped drive may have emitted a legal prefix. Check `reached` before
+    /// committing an action that requires the entire path.
+    pub fn drive_observed(
         &mut self,
         id: u32,
         channel: Option<Coordinate>,

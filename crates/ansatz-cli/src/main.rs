@@ -1,6 +1,6 @@
 //! Ansatz CLI 壳：stdin JSON → stdout JSON。
 //!
-//! 只做类型转换与错误映射，不含数学逻辑（求解全部在 ansatz-core）。
+//! 只做类型转换与错误映射，不含数学逻辑。规划、动作序列受阻时输出部分报告并退出 1。
 //!
 //! ## 退出码契约
 //!
@@ -19,6 +19,8 @@ use ansatz_core::{
     tracking::{MotionSession, TrackedPath, TrackedReport, TrackingInput},
 };
 use ansatz_core::{solve, Model, SolveError, SolveOutcome};
+use ansatz_motion::{sequence, SequenceInput, SequenceReport};
+use ansatz_planner::{plan, PlanInput, PlanReport};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::io::{Read, Write};
 
@@ -37,6 +39,10 @@ struct Cli {
 enum Command {
     /// 从 stdin 读取模型 JSON，求解并把报告 JSON 打到 stdout
     Solve,
+    /// 按允许方向、阻挡件和工序依赖规划拆卸，受阻时输出已完成前缀
+    Plan,
+    /// 执行装拆动作，返回可逆播放的刚体轨迹
+    Sequence,
     /// 从 stdin 读取 MotionRequest，沿连续路径推进一个关节
     Advance,
     /// 编译装配，按顺序执行零到多个 --drive ID[.COORDINATE]=TARGET 并逐行输出报告
@@ -79,12 +85,18 @@ enum SchemaOutput {
     TrackingInput,
     TrackedReport,
     TrackedPath,
+    PlanInput,
+    PlanReport,
+    SequenceInput,
+    SequenceReport,
 }
 
 fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Solve => cmd_solve(),
+        Command::Plan => run_request(plan, |r| r.complete),
+        Command::Sequence => run_request(sequence, |r| r.complete),
         Command::Advance => cmd_advance(),
         Command::Incremental { drive } => cmd_incremental(&drive),
         Command::Track {
@@ -136,15 +148,24 @@ fn emit(report: &impl serde::Serialize, success: bool) -> i32 {
     }
 }
 
-fn cmd_advance() -> i32 {
-    let input = match request::<MotionRequest>() {
+fn run_request<I: serde::de::DeserializeOwned, O: serde::Serialize>(
+    run: fn(&I) -> Result<O, SolveError>,
+    success: fn(&O) -> bool,
+) -> i32 {
+    let input = match request::<I>() {
         Ok(r) => r,
         Err(code) => return code,
     };
-    match advance(&input) {
-        Ok(r) => emit(&r, r.reached && r.report.outcome == SolveOutcome::Converged),
+    match run(&input) {
+        Ok(r) => emit(&r, success(&r)),
         Err(e) => tool_error(e.kind_name(), &e.human_message()),
     }
+}
+
+fn cmd_advance() -> i32 {
+    run_request(advance, |r| {
+        r.reached && r.report.outcome == SolveOutcome::Converged
+    })
 }
 
 fn cmd_incremental(drives: &[DriveArg]) -> i32 {
@@ -261,6 +282,16 @@ fn tool_error(kind: &str, message: &str) -> i32 {
 
 fn cmd_export_schema(which: SchemaOutput) -> i32 {
     let schema_json = match which {
+        SchemaOutput::PlanInput => serde_json::to_string_pretty(&schemars::schema_for!(PlanInput)),
+        SchemaOutput::PlanReport => {
+            serde_json::to_string_pretty(&schemars::schema_for!(PlanReport))
+        }
+        SchemaOutput::SequenceInput => {
+            serde_json::to_string_pretty(&schemars::schema_for!(SequenceInput))
+        }
+        SchemaOutput::SequenceReport => {
+            serde_json::to_string_pretty(&schemars::schema_for!(SequenceReport))
+        }
         SchemaOutput::MotionRequest => {
             serde_json::to_string_pretty(&schemars::schema_for!(MotionRequest))
         }

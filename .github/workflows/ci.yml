@@ -63,6 +63,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: no_std 纯净性检查（core 裸构建，无 serde feature，必须可为无 std 目标编译）
         run: cargo check -p ansatz-core --target wasm32-unknown-unknown --no-default-features
+      - name: Check the disassembly crates without std
+        run: cargo check -p ansatz-motion -p ansatz-planner --target wasm32-unknown-unknown --no-default-features
       - name: 安装 wasm-pack（固定版本）
         run: |
           curl -LSs https://github.com/rustwasm/wasm-pack/releases/download/v0.13.1/wasm-pack-v0.13.1-x86_64-unknown-linux-musl.tar.gz | tar xz
@@ -101,7 +103,7 @@ jobs:
           cargo run -p ansatz-cli --quiet -- export-schema solve-report > /tmp/solve-report.schema.json
           diff -u schema/model.schema.json /tmp/model.schema.json
           diff -u schema/solve-report.schema.json /tmp/solve-report.schema.json
-          for contract in motion-request motion-report assembly-input incremental-report tracking-input tracked-report tracked-path; do
+          for contract in motion-request motion-report assembly-input incremental-report tracking-input tracked-report tracked-path plan-input plan-report sequence-input sequence-report; do
             cargo run -p ansatz-cli --quiet -- export-schema "$contract" > "/tmp/$contract.schema.json"
             diff -u "schema/$contract.schema.json" "/tmp/$contract.schema.json"
           done

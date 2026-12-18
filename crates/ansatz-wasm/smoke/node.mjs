@@ -296,4 +296,69 @@ for (const Session of [wasm.AssemblySession, wasm.MotionSession]) {
     session.free();
   }
 }
+// A shaft can pass through a housing only when the host supplies that evidence.
+{
+  const housing = { id: 1, min: [0, 0, 0], max: [10, 10, 5], fixed: true };
+  const shaft = { id: 2, min: [4, 4, -1], max: [6, 6, 6], directions: [{ axis: [0, 0, -1] }] };
+  const cap = { id: 3, min: [4, 4, 6], max: [6, 6, 7], directions: [{ axis: [0, 0, 1] }] };
+  const input = { parts: [shaft, cap, housing], clearance: 0.5 };
+  const partial = wasm.plan(input);
+  assert.equal(partial.ok, true);
+  assert.equal(partial.result.complete, false);
+  assert.deepEqual(partial.result.steps.map(s => s.id), [3]);
+  assert.deepEqual(partial.result.blocked, [{
+    id: 2, after: [], directions: [{ axis: [0, 0, -1], source: 'swept_aabb', blockers: [1] }],
+  }]);
+  shaft.directions[0].blockers = [];
+  const success = wasm.plan(input);
+  assert.equal(success.ok, true);
+  assert.equal(success.result.complete, true);
+  assert.deepEqual(success.result.steps.map(s => s.source), ['swept_aabb', 'host']);
+  assert.equal(hexOf(success.result.steps[1].offset[2]), '0xC01E000000000000'); // -7.5
+  assert.deepEqual(success.result.blocked, []);
+  const invalid = wasm.plan({ ...input, clearance: -1 });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.error.kind, 'invalid_model');
+  assert.equal(wasm.plan({ parts: 'not an array' }).error.kind, 'invalid_json');
+}
+
+// The solver drives a cylinder, then releasing the joint enables free travel.
+{
+  const drive = { action: 'drive', joint_id: 2, coordinate: 'slide', target: 1, duration_ms: 200 };
+  const release = { action: 'release', constraints: [2] };
+  const translate = { action: 'translate', id: 2, offset: [0, 0, 3], duration_ms: 300 };
+  const blocked = wasm.sequence({ model: cylinder, steps: [drive, translate] });
+  assert.equal(blocked.ok, true);
+  assert.equal(blocked.result.complete, false);
+  assert.equal(blocked.result.segments.length, 1);
+  assert.equal(blocked.result.blocked.step, 1);
+  assert.deepEqual(blocked.result.blocked.constraints, [2]);
+  const limited = wasm.sequence({
+    model: cylinder, steps: [drive, release], limits: [{ joint_id: 2, coordinate: 'slide', max: 0.5 }],
+  });
+  assert.equal(limited.ok, true);
+  assert.equal(limited.result.complete, false);
+  assert.equal(limited.result.blocked.stopped, 'joint_limit');
+  assert.equal(limited.result.blocked.blocking_joint, 2);
+  assert.deepEqual(limited.result.segments, []);
+  assert.deepEqual(limited.result.final_poses.find(p => p.id === 2).translation, [0, 0, 0]);
+  const success = wasm.sequence({ model: cylinder, steps: [drive, release, translate] });
+  assert.equal(success.ok, true);
+  assert.equal(success.result.complete, true);
+  assert.equal(success.result.blocked, null);
+  const [driven, released, moved] = success.result.segments;
+  assert.ok(driven.frames.length >= 2);
+  assert.ok(driven.max_residual !== null && driven.max_residual <= 1e-9);
+  assert.deepEqual(released.frames, []);
+  assert.equal(moved.max_residual, null);
+  assert.equal(moved.frames[0].t, 0);
+  assert.equal(moved.frames.at(-1).t, 1);
+  const pose = success.result.final_poses.find(p => p.id === 2);
+  assert.equal(hexOf(pose.translation[2]), '0x4010000000000000'); // 4
+  assert.deepEqual(moved.frames.at(-1).poses, [pose]);
+  const invalid = wasm.sequence({ model: cylinder, steps: [{ ...drive, duration_ms: 0 }] });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.error.kind, 'invalid_model');
+  assert.equal(wasm.sequence({ model: cylinder, steps: [{ action: 'fly' }] }).error.kind, 'invalid_json');
+}
 console.log('wasm smoke: ALL PASS');

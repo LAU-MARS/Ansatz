@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PlanInput",
+  "type": "object",
+  "properties": {
+    "clearance": {
+      "description": "拆出后与初始装配整体包围盒的最小轴向间距，非负，单位同坐标。\n不膨胀沿途零件，允许贴面滑动。",
+      "type": "number",
+      "format": "double"
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Part"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "parts",
+    "clearance"
+  ],
+  "$defs": {
+    "Direction": {
+      "type": "object",
+      "properties": {
+        "axis": {
+          "description": "世界坐标轴的单位向量，恰有一个分量为 +1 或 -1。",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int8",
+            "maximum": 127,
+            "minimum": -128
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "blockers": {
+          "description": "缺省或 null 时使用包围盒检查。显式列表完全替代该方向的检查，\n宿主必须列出原始场景中整段路径的所有阻挡件，[] 表示宿主判定畅通。",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "distance": {
+          "description": "可指定更长的行程，必须让整个零件退出初始装配包围盒并留足间距。",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "axis"
+      ]
+    },
+    "Part": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "这些零件必须先拆。循环依赖会保留在阻塞报告中。",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "directions": {
+          "description": "允许的拆出方向。空列表使用全部六个方向的包围盒检查。",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Direction"
+          }
+        },
+        "fixed": {
+          "description": "固定件始终留在场景中，不生成拆卸步骤。",
+          "type": "boolean",
+          "default": false
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "min": {
+          "description": "装配姿态下世界坐标系的轴对齐包围盒，三轴均须有正厚度。",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "min",
+        "max"
+      ]
+    }
+  }
+}

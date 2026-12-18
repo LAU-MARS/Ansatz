@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SequenceReport",
+  "type": "object",
+  "properties": {
+    "blocked": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BlockedStep"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "final_poses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BodyPose"
+      }
+    },
+    "segments": {
+      "description": "Only fully completed actions. Traverse in reverse for assembly.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Segment"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "complete",
+    "segments",
+    "final_poses"
+  ],
+  "$defs": {
+    "BlockedStep": {
+      "type": "object",
+      "properties": {
+        "blocking_joint": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "constraints": {
+          "description": "Active constraints preventing a free translation.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "step": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "stopped": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackingStop"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "constraints"
+      ]
+    },
+    "BodyPose": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "rotation": {
+          "description": "Absolute exponential rotation vector in radians.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "translation": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "translation",
+        "rotation"
+      ]
+    },
+    "Frame": {
+      "type": "object",
+      "properties": {
+        "poses": {
+          "description": "Absolute poses of bodies changed in this segment. Others hold position.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BodyPose"
+          }
+        },
+        "t": {
+          "description": "Normalized segment time. Use SLERP between adjacent orientations.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "t",
+        "poses"
+      ]
+    },
+    "Segment": {
+      "type": "object",
+      "properties": {
+        "duration_ms": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "frames": {
+          "description": "Empty for instantaneous release events.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Frame"
+          }
+        },
+        "max_residual": {
+          "description": "Present only for solver-tracked drives.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "step": {
+          "description": "Zero-based index into the disassembly recipe.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "duration_ms",
+        "frames"
+      ]
+    },
+    "TrackingStop": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "joint_limit",
+            "singular",
+            "branch_change",
+            "step_too_large",
+            "not_converged",
+            "budget"
+          ]
+        },
+        {
+          "description": "The coordinate is invariant under the recognized linkage geometry.",
+          "type": "string",
+          "const": "locked_coordinate"
+        }
+      ]
+    }
+  }
+}
