@@ -330,7 +330,7 @@ export interface TrackedReport {
   requested: number;
   applied: number;
   reached: boolean;
-  stopped: 'joint_limit' | 'locked_coordinate' | 'singular' | 'branch_change' | 'step_too_large' | 'not_converged' | 'budget' | null;
+  stopped: 'joint_limit' | 'collision' | 'locked_coordinate' | 'singular' | 'branch_change' | 'step_too_large' | 'not_converged' | 'budget' | null;
   blocking_joint: number | null;
   blocking_coordinate?: 'slide' | 'rotation';
   drive_probe?: DriveProbe;
@@ -349,6 +349,26 @@ export interface TrackedPath {
   frames: { applied: number; report: IncrementalReport; branches: BranchState[] }[];
 }
 export type TrackedEnvelope = ReportEnvelope<TrackedReport>;
+/** Cylinder on a grounded +Y screw against a stationary world box. */
+export interface ScrewGuard {
+  moving: EntityId;
+  obstacle: EntityId;
+  center: [number, number, number];
+  half_extents: [number, number, number];
+  radius: number;
+  length: number;
+  /** World Y of the lower end at slide = 0. */
+  front: number;
+}
+export interface CollisionContact {
+  moving: EntityId;
+  obstacle: EntityId;
+  /** Fraction of the limit-clipped drive, in [0, 1]. */
+  toi: number;
+  point: [number, number, number];
+  normal: [number, number, number];
+}
+export type GuardedEnvelope = ReportEnvelope<{ motion: TrackedReport; contact: CollisionContact | null }>;
 export type TrackedPathEnvelope = ReportEnvelope<TrackedPath>;
 
 /** plan() 按初始装配的世界坐标轴逐件拆出，完成一步后移除该零件。 */

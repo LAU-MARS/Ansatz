@@ -7,6 +7,7 @@ const scene = JSON.parse($('scenes').textContent);
 const {input, parts, external, internal} = scene;
 const {id, kind} = input.model.constraints.find(c => c.kind.type === 'helical');
 const tau = 2*Math.PI, lead = kind.lead, max = input.limits[0].max;
+const startTurns = 12.25;
 const digit = (n, precision=3) => String(+n.toFixed(precision));
 const vec = ({x,y,z}) => new T.Vector3(x,y,z);
 const press = (name, state) => $(name).setAttribute('aria-pressed', String(state));
@@ -61,42 +62,76 @@ for (const part of parts) {
   groups.get(part.entity).add(mesh);
 }
 
-let showMeasure = true, endView = false, padY = 0;
-function project(y,z) {
-  const p = new T.Vector3(0,y,z).project(camera);
+// Render the exact box supplied to the Rust sweep. The Gallery meshes stay
+// in their own local frames; the added workpiece is fixed in world space.
+const stock = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({
+  roughness:.42, metalness:.18, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1
+}));
+stock.add(new T.LineSegments(new T.EdgesGeometry(stock.geometry),
+  new T.LineBasicMaterial({color:0x293158, transparent:true, opacity:.62})));
+stock.visible = false;
+world.add(stock);
+let guard, contact;
+function workpiece(mm) {
+  if (!mm) return null;
+  return {
+    moving:4, obstacle:5, center:[0,scene.jaw+mm/20,3.8], half_extents:[1.2,mm/20,1.25],
+    radius:scene.padRadius, length:scene.padLength, front:scene.padFront
+  };
+}
+function fixedFace() {
+  return guard ? guard.center[1]+guard.half_extents[1] : scene.jaw;
+}
+let showMeasure = true, endView = false, closeup = false, padY = 0;
+function project(y,z,x=0) {
+  const p = new T.Vector3(x,y,z).project(camera);
   return new T.Vector2((1+p.x)*viewport.clientWidth/2,(1-p.y)*viewport.clientHeight/2);
 }
 function draw() {
   renderer.render(world,camera);
-  const a = project(scene.jaw,6.1), b = project(padY,6.1);
-  const left = project(scene.jaw,4.83), right = project(padY,4.83);
+  const a = project(fixedFace(),6.4), b = project(padY,6.4);
+  const left = project(fixedFace(),guard?5.05:4.83), right = project(padY,4.83);
   const direction = b.clone().sub(a);
   const gap = direction.length();
   const label = a.clone().lerp(b,.5);
-  $('dimensions').style.display = showMeasure && !endView && gap>1 ? '' : 'none';
+  $('dimensions').style.display = showMeasure && !endView && (gap>1 || guard) ? '' : 'none';
   const point = p => p.x+','+p.y;
   const normal = left.clone().sub(a).normalize();
   const tick = p => 'M'+point(p.clone().addScaledVector(normal,-5))+'L'+point(p.clone().addScaledVector(normal,5));
-  const d = 'M'+point(left)+'L'+point(a)+'L'+point(b)+'L'+point(right)+tick(a)+tick(b);
+  let d = 'M'+point(left)+'L'+point(a)+'L'+point(b)+'L'+point(right)+tick(a)+tick(b);
+  $('contactPoint').style.display=contact ? '' : 'none';
+  if (contact) {
+    const [x,y,z]=contact.point;
+    const witness=project(y,z,x);
+    $('contactPoint').setAttribute('cx',witness.x);
+    $('contactPoint').setAttribute('cy',witness.y);
+    d='M'+point(witness)+'L'+point(a);
+  }
   $('witness').setAttribute('d',d);
-  $('opening').setAttribute('x',label.x);
+  const margin = guard ? 52 : 32;
+  $('opening').setAttribute('x',Math.max(margin, Math.min(viewport.clientWidth-margin,label.x)));
   $('opening').setAttribute('y',label.y-12);
-  $('opening').textContent = digit(10*(padY-scene.jaw),2)+' mm';
+  $('opening').textContent = contact ? (contact.toi===1 ? '已接触' : '接触截停') :
+    (guard?'间隙 ':'')+digit(10*(padY-fixedFace()),2)+' mm';
 }
 function resize() {
   const w=viewport.clientWidth, h=viewport.clientHeight;
   if(!w || !h) return;
-  const half = endView ? Math.max(9,9*h/w)/2 : Math.max(11.6,20.8*h/w)/2;
+  const half = (endView ? Math.max(9,9*h/w) :
+    closeup ? Math.max(7.3,10.2*h/w) : Math.max(11.6,20.8*h/w))/2;
   Object.assign(camera,{left:-half*w/h, right:half*w/h, top:half, bottom:-half});
   camera.updateProjectionMatrix();
   renderer.setSize(w,h,false);
   draw();
 }
-function home(side=false) {
+function home(side=false, focus=false) {
   endView = side;
+  closeup = focus;
   press('side',side);
-  const view = side ? new T.Vector3(0,1,0) : new T.Vector3(1,.44,.39).normalize();
-  orbit.target.set(0,8.60,side ? 3.8 : 2.96);
+  press('closeup',focus);
+  const view = side ? new T.Vector3(0,1,0) :
+    focus ? new T.Vector3(1,.12,.16).normalize() : new T.Vector3(1,.44,.39).normalize();
+  orbit.target.set(0,focus ? scene.jaw+2.8 : 8.60,side || focus ? 3.8 : 2.96);
   camera.zoom = 1;
   camera.position.copy(orbit.target).addScaledVector(view,160);
   orbit.update();
@@ -105,6 +140,7 @@ function home(side=false) {
 orbit.addEventListener('change',draw);
 $('home').onclick = () => home();
 $('side').onclick = () => home(!endView);
+$('closeup').onclick = () => home(false,!closeup);
 $('measure').onclick = () => {
   showMeasure = !showMeasure;
   press('measure',showMeasure);
@@ -133,7 +169,7 @@ function failure(error) {
 function numeric(id,value) {
   if (document.activeElement !== $(id)) $(id).value = digit(value,6);
 }
-function apply(result) {
+function apply(result, hit) {
   const {report,reached,stopped,coordinate,requested} = result;
   if (report.outcome!=='converged') throw new Error('当前位姿未收敛');
   // Render only solved rigid poses, including both welded parts. No angle
@@ -156,6 +192,18 @@ function apply(result) {
   turn = angle/tau;
   slide = relative.y;
   padY = groups.get(4).position.y + scene.pad;
+  const clearance = padY-fixedFace();
+  contact = hit;
+  stock.visible = !!guard;
+  $('pieceKey').hidden = !guard;
+  if (guard) {
+    stock.position.fromArray(guard.center);
+    stock.scale.fromArray(guard.half_extents).multiplyScalar(2);
+    stock.material.color.setHex(hit ? 0xc24161 : 0x7462c4);
+  }
+  for (const name of ['fixture','pieceKey','dimensions']) $(name).classList.toggle('contact',!!hit);
+  $('contactState').textContent = hit ? '压头接触工件' : guard ? '压头间隙' : '无工件';
+  $('clearance').textContent = guard ? digit(10*clearance)+' mm' : '—';
   // Check the reported unwrapped angle against the independently measured
   // pose modulo a turn, then compare cumulative feed with the pitch law.
   const angularError = Math.abs(Math.atan2(Math.sin(principal-angle),Math.cos(principal-angle)));
@@ -165,7 +213,8 @@ function apply(result) {
   const fits = feedError<tol && angularError<tol && Math.abs(travel-slide)<tol &&
     Math.hypot(relative.x,relative.z)<tol && base.position.distanceTo(reference.get(kind.a))<tol &&
     axis.clone().applyQuaternion(screw.quaternion).distanceTo(axis)<tol &&
-    slide>=-tol && slide<=max+tol &&
+    slide>=-tol && slide<=max+tol && clearance>=-tol &&
+    (!hit || Math.abs(clearance)<tol && hit.moving===guard.moving && hit.obstacle===guard.obstacle) &&
     input.welds.every(([a,b])=>{
       const local = reference.get(b).clone().sub(reference.get(a));
       const expected = local.applyQuaternion(groups.get(a).quaternion).add(groups.get(a).position);
@@ -177,8 +226,9 @@ function apply(result) {
   $('angularError').textContent = display(angularError)+' rad';
   $('proof').textContent = fits ? '几何通过' : '超出误差';
   $('proof').className = fits ? '' : 'error';
-  $('state').className = 'live'+(!reached?' stop':'');
-  $('state').textContent = reached ? '已收敛' : stopped==='joint_limit' ? '已触及限位' : '已停步';
+  $('state').className = 'live'+(hit?' contact':!reached?' stop':'');
+  $('state').textContent = hit ? (reached?'已接触':'接触截停') :
+    reached ? '已收敛' : stopped==='joint_limit' ? '已触及限位' : '已停步';
   $('driver').textContent = coordinate==='rotation' ? '旋转' : '进给';
   $('dof').textContent = free+' / '+report.dof_remaining;
   $('gap').textContent = digit(10*(padY-scene.jaw))+' mm';
@@ -193,21 +243,26 @@ function apply(result) {
   $('progress').setAttribute('stroke-dasharray',tau*63*phase/360+' '+tau*63);
   $('pointer').setAttribute('transform','rotate('+(-phase)+')');
   const target = coordinate==='slide' ? digit(requested*10)+' mm' : digit(requested/tau)+' 圈';
-  $('request').className = reached ? '' : 'stop';
+  $('request').className = hit ? 'contact' : reached ? '' : 'stop';
   const movement = turn>previous ? '正转松开' : turn<previous ? '反转夹紧' : '保持';
+  const reason = hit ? '压头接触工件' : stopped==='joint_limit' ? '行程限位' : stopped;
   $('request').textContent = reached ?
     movement+' · 输入 '+target+' · '+result.steps+' 个求解子步' :
-    '请求 '+target+'，停在 '+digit(10*slide)+' mm · '+(stopped==='joint_limit'?'行程限位':stopped);
+    '请求 '+target+'，停在 '+digit(10*slide)+' mm · '+reason;
   draw();
   if (!fits) throw new Error('位姿与螺旋关系、轴线或刚接不符');
-  if (!reached) pause();
+  if (!reached || hit) pause();
 }
-function drive(axis, target) {
+function drive(axis, target, nextGuard=guard) {
   try {
     if (!Number.isFinite(target)) throw new Error('请输入有限数值');
-    const result = read(session.driveCoordinate(id,axis,target));
-    apply(result);
-  } catch (e) { failure(e); }
+    const result = nextGuard
+      ? read(session.driveCoordinateGuarded(id,axis,target,nextGuard))
+      : {motion:read(session.driveCoordinate(id,axis,target)), contact:null};
+    guard = nextGuard;
+    apply(result.motion,result.contact);
+    return result.motion.reached;
+  } catch (e) { failure(e); return false; }
 }
 function manual(axis, target) {
   pause();
@@ -227,6 +282,25 @@ numberInput('rotation','turns',tau,()=>turn);
 numberInput('slide','mm',.1,()=>slide*10);
 $('rotation').oninput = e => manual('rotation',e.target.valueAsNumber*tau);
 $('slide').oninput = e => manual('slide',e.target.valueAsNumber/10);
+$('thickness').onchange = e => {
+  pause();
+  const mm = Number(e.target.value);
+  // Admit a new part only after making room with the old guard active.
+  if (mm>10*(padY-scene.jaw) && !drive('rotation',startTurns*tau)) {
+    e.target.value = String(guard ? guard.half_extents[1]*20 : 0);
+    return;
+  }
+  drive('rotation',turn*tau,workpiece(mm));
+  e.target.value = String(guard ? guard.half_extents[1]*20 : 0);
+};
+$('clamp').onclick = () => {
+  start(-1);
+  goal = 0;
+};
+$('release').onclick = () => {
+  direction = 1;
+  manual('slide',Math.min(max,Math.max(startTurns*lead,slide+.6)));
+};
 $('minus').onclick = () => start(-1,1);
 $('plus').onclick = () => start(1,1);
 $('quarter').onclick = () => start(1,.25);
@@ -325,5 +399,8 @@ try {
   free = read(session.snapshot()).dof_remaining;
   home();
   new ResizeObserver(resize).observe(viewport);
-  drive('rotation',12.25*tau);
+  // The Gallery's zero pose has less than a millimetre of clearance.
+  // Open the empty clamp before inserting the first workpiece.
+  if (drive('rotation',startTurns*tau))
+    drive('rotation',startTurns*tau,workpiece(Number($('thickness').value)));
 } catch (e) { failure(e); }

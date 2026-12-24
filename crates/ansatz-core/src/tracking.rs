@@ -78,6 +78,8 @@ pub struct TrackingInput {
 )]
 pub enum TrackingStop {
     JointLimit,
+    /// A geometric guard shortened the drive before committing it.
+    Collision,
     /// The coordinate is invariant under the recognized linkage geometry.
     LockedCoordinate,
     Singular,
@@ -275,6 +277,17 @@ fn rotation_step(before: &[Entity], after: &[Entity]) -> f64 {
         .fold(0., f64::max)
 }
 
+/// A coaxial surface of revolution translating along a grounded screw.
+/// Positions are in world coordinates. Travel is clipped to both named limits.
+#[derive(Clone, Copy, Debug)]
+pub struct ScrewTravel {
+    pub origin: [f64; 3],
+    pub direction: [f64; 3],
+    pub lead: f64,
+    pub start: f64,
+    pub end: f64,
+}
+
 pub struct MotionSession {
     assembly: CompiledAssembly,
     graph: Linkages,
@@ -290,7 +303,6 @@ pub struct MotionSession {
     // Keep cylinder and screw turns across passive motion without accepting the
     // ambiguous unqualified ID as a revolute drive or travel limit.
     named_angles: Coordinates,
-    helical_leads: BTreeMap<u32, f64>,
     tolerance: f64,
 }
 
@@ -337,22 +349,9 @@ impl MotionSession {
         let report = assembly.snapshot();
         let angles = phases(&report, previous);
         let graph = Linkages::new(&input.model, &assembly);
-        let helical_leads = input
-            .model
-            .constraints
-            .iter()
-            .filter_map(|c| {
-                if let crate::ConstraintKind::Helical { lead, .. } = c.kind {
-                    Some((c.id, lead))
-                } else {
-                    None
-                }
-            })
-            .collect();
         Ok(Self {
             assembly,
             graph,
-            helical_leads,
             named_angles: named_phases(&report, previous_named),
             reference: report.entities,
             selected: None,
@@ -482,6 +481,40 @@ impl MotionSession {
         self.assembly.coordinate_value(id, channel)
     }
 
+    /// Preview a grounded screw drive without advancing the cache or turn history.
+    /// The guarded part may be any member of the follower's welded group.
+    pub fn screw_travel(
+        &self,
+        id: u32,
+        moving: u32,
+        channel: Coordinate,
+        target: f64,
+    ) -> Result<ScrewTravel, SolveError> {
+        if !target.is_finite() || !self.reference.iter().any(|e| e.id == moving) {
+            return Err(invalid("Expected a finite target and a known moving body."));
+        }
+        let hinge = self
+            .graph
+            .grounded_screw(id, self.assembly.group_of(moving))
+            .ok_or_else(|| invalid("Expected a grounded helical joint and its moving follower."))?;
+        let lead = self.graph.screws[&id].lead;
+        let (goal, _) = limits::target(&self.limits, (id, Some(channel)), target, Some(lead));
+        let end = match channel {
+            Coordinate::Slide => goal,
+            Coordinate::Rotation => crate::assembly::screw_slide(goal, lead),
+            _ => return Err(invalid("A screw is driven by slide or rotation.")),
+        };
+        let start = self.coordinate_value(id, Coordinate::Slide)?;
+        let (origin, direction) = hinge.world(&self.reference);
+        Ok(ScrewTravel {
+            origin,
+            direction,
+            lead,
+            start,
+            end,
+        })
+    }
+
     pub fn drive_coordinate(
         &mut self,
         id: u32,
@@ -542,7 +575,7 @@ impl MotionSession {
             coordinate(&report, &self.angles, id)
                 .ok_or_else(|| invalid("Unknown tracking drive."))?
         };
-        let lead = self.helical_leads.get(&id).copied();
+        let lead = self.graph.screws.get(&id).map(|s| s.lead);
         let (goal, limiting_axis) = limits::target(&self.limits, (id, channel), target, lead);
         let distance = goal - start;
         let step = if let (Some(lead), Some(Coordinate::Slide)) = (lead, channel) {
@@ -645,7 +678,7 @@ impl MotionSession {
     }
 
     fn step_budget(&self, id: u32) -> u32 {
-        if self.helical_leads.contains_key(&id) {
+        if self.graph.screws.contains_key(&id) {
             MAX_HELICAL_STEPS
         } else {
             MAX_STEPS

@@ -13,6 +13,7 @@ import shutil
 
 import numpy as np
 
+from bench_check import poses, vector
 from bench_tracking import tracking_input
 from reliability_lab import DEPS, OUT, ROOT, parts, source_data
 from run import build_page, save
@@ -61,13 +62,27 @@ def prepare(output, sevenzip):
     if (bound["joint_id"] != 1 or bound["coordinate"] != "slide"
             or bound["min"] != 0 or not math.isclose(bound["max"], 5.18)):
         raise ValueError("Unexpected Gallery travel")
-    # Opening is the Y separation of the two jaw faces. This is a visual
-    # witness, not a new contact constraint or a value used in the solver.
-    body = vertices[1]
+    # Only the outer rim contacts the flat workpiece. The rim is coaxial
+    # with the screw and the workpiece covers the complete annular face.
+    initial = poses(payload["model"]["entities"])
+    body = vertices[1] @ initial[1][1].T + initial[1][0]
     jaw = body[(body[:, 1] < 3) & (body[:, 2] > 2.8), 1].max()
-    pad = vertices[4][:, 1].min()
+    head = vertices[4] @ initial[4][1].T + initial[4][0]
+    axis = initial[1][1] @ vector(joint["a_axis"]["origin"]) + initial[1][0]
+    radial = np.hypot(head[:, 0] - axis[0], head[:, 2] - axis[2])
+    # OBJ coordinates are rounded to 1e-6 cm. Fit both ends of the outer
+    # cylindrical band, excluding the taper and the recessed center.
+    rim = radial >= radial.max() - 2e-6
+    radius = round(float(np.median(radial[rim])), 6)
+    length = round(float(np.ptp(head[rim, 1])), 6)
+    front = float(head[:, 1].min())
+    if (not np.allclose(axis[[0, 2]], [0, 3.8], atol=1e-8, rtol=0)
+            or not 0 < radius < min(1.2, 1.25) or not length > 0
+            or head[rim, 1].min() != front or not front > jaw):
+        raise ValueError("Expected a coaxial pad facing the fixed jaw within the workpiece footprint")
     return dict(input=payload, parts=meshes, sample=SAMPLE["id"], external=external,
-                internal=internal, jaw=float(jaw), pad=float(pad),
+                internal=internal, jaw=float(jaw), pad=front - float(initial[4][0][1]),
+                padRadius=radius, padLength=length, padFront=front,
                 replay=(output / "reliability.html").is_file(),
                 gallery=(output / "index.html").is_file())
 

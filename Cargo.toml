@@ -10,6 +10,7 @@ authors = ["Ansatz contributors"]
 rust-version = "1.78"
 
 [workspace.dependencies]
+ansatz-collision = { path = "crates/ansatz-collision", version = "0.5.0" }
 ansatz-core = { path = "crates/ansatz-core", version = "0.5.0" }
 ansatz-motion = { path = "crates/ansatz-motion", version = "0.5.0" }
 ansatz-planner = { path = "crates/ansatz-planner", version = "0.5.0" }

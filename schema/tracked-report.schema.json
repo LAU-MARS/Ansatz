@@ -752,6 +752,11 @@
           ]
         },
         {
+          "description": "A geometric guard shortened the drive before committing it.",
+          "type": "string",
+          "const": "collision"
+        },
+        {
           "description": "The coordinate is invariant under the recognized linkage geometry.",
           "type": "string",
           "const": "locked_coordinate"

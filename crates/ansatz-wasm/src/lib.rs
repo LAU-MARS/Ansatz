@@ -193,6 +193,36 @@ impl MotionSession {
         }
     }
 
+    /// Continuous cylinder/box guard on a grounded screw. The report contains
+    /// the original request, the last accepted pose and an optional contact.
+    #[wasm_bindgen(js_name = driveCoordinateGuarded)]
+    pub fn drive_coordinate_guarded(
+        &mut self,
+        joint_id: u32,
+        channel: &JsValue,
+        target: f64,
+        guard: &JsValue,
+    ) -> JsValue {
+        // serde-wasm-bindgen visits only declared fields when decoding a
+        // struct directly. Preserve every key for deny_unknown_fields.
+        let args = from_value(channel.clone()).and_then(|axis| {
+            let value: serde_json::Value = from_value(guard.clone())?;
+            serde_json::from_value(value)
+                .map(|g| (axis, g))
+                .map_err(serde_wasm_bindgen::Error::new)
+        });
+        match args {
+            Ok((axis, geometry)) => result_to_js(ansatz_collision::drive_coordinate_guarded(
+                &mut self.session,
+                joint_id,
+                axis,
+                target,
+                &geometry,
+            )),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
+    }
+
     #[wasm_bindgen(js_name = driveCoordinateTrace)]
     pub fn drive_coordinate_traced(
         &mut self,

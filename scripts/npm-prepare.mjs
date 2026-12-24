@@ -73,6 +73,7 @@ const polished = {
     'types/ansatz.d.ts',
     'README.md',
     'LICENSE',
+    'THIRD_PARTY_NOTICES.txt',
   ],
   main: 'ansatz_wasm.js',
   types: 'ansatz_wasm.d.ts',
@@ -85,6 +86,7 @@ for (const [src, dest] of [
   ['npm/README.md', 'README.md'],
   // 根 LICENSE（npm 包完整性；wasm-pack 只看 crate 目录所以它自己找不到）
   ['../../LICENSE', 'LICENSE'],
+  ['../../THIRD_PARTY_NOTICES.txt', 'THIRD_PARTY_NOTICES.txt'],
 ]) {
   const from = path.join(crate, src)
   const to = path.join(pkg, dest)

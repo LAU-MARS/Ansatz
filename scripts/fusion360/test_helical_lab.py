@@ -9,10 +9,15 @@ from pathlib import Path
 from helical_lab import OUT
 
 
-def check(page, mm, *, stopped=False):
+# Frozen distance between the two Gallery jaw planes at zero slide, in mm.
+ZERO_GAP = .20254394548831822
+
+
+def check(page, mm, *, stopped=False, contact=False):
     assert page.locator("#proof").inner_text() == "几何通过"
     assert page.locator("#dof").inner_text() == "1 / 0"
-    assert page.locator("#state").inner_text() == ("已触及限位" if stopped else "已收敛")
+    state = "接触截停" if contact else "已触及限位" if stopped else "已收敛"
+    assert page.locator("#state").inner_text() == state, page.locator("#request").inner_text()
     measured = float(page.locator("#distance").inner_text())
     turns = float(page.locator("#turns").input_value())
     position = float(page.locator("#angle").inner_text())
@@ -20,7 +25,62 @@ def check(page, mm, *, stopped=False):
     assert abs(turns*1.5-mm) < 1e-6, turns
     assert abs(position-240*mm) < .0051, position
     gap = float(page.locator("#gap").inner_text().split()[0])
-    assert abs(gap-mm-.20254) < .00052, gap
+    assert abs(gap-mm-ZERO_GAP) < .00051, gap
+    thickness = int(page.locator("#thickness").input_value())
+    if thickness:
+        clearance = float(page.locator("#clearance").inner_text().split()[0])
+        assert clearance >= 0 and abs(gap - thickness - clearance) < .00051
+        assert page.locator("#contactState").inner_text() == ("压头接触工件" if contact else "压头间隙")
+    else:
+        assert page.locator("#contactState").inner_text() == "无工件"
+        assert page.locator("#clearance").inner_text() == "—"
+    if contact:
+        assert thickness and gap == thickness and clearance == 0
+        assert page.locator("#play").get_attribute("aria-pressed") == "false"
+        assert page.locator("#opening").text_content() == "接触截停"
+        assert "压头接触工件" in page.locator("#request").inner_text()
+
+
+def check_clamping(page, folder):
+    # The first contact is inside both joint limits. The two drive channels
+    # must share the same accepted pose on repeated attempts and reversal.
+    assert page.locator("#thickness").input_value() == "12"
+    page.locator("#clamp").click()
+    page.wait_for_selector("#play[aria-pressed=false]")
+    check(page, 12-ZERO_GAP, contact=True)
+    assert page.locator("#contactPoint").is_visible()
+    page.screenshot(path=folder / "helical-contact.png")
+    page.locator("#closeup").click()
+    assert page.locator("#closeup").get_attribute("aria-pressed") == "true"
+    page.screenshot(path=folder / "helical-closeup.png")
+    page.locator("#home").click()
+    page.locator("#reset").click()
+    check(page, 12-ZERO_GAP, contact=True)
+    assert "请求 0 mm，停在 11.797 mm" in page.locator("#request").inner_text()
+    page.locator("#rotation").fill("1")
+    check(page, 12-ZERO_GAP, contact=True)
+    assert "请求 1 圈" in page.locator("#request").inner_text()
+    page.locator("#plus").click()
+    page.wait_for_selector("#play[aria-pressed=false]")
+    check(page, 12-ZERO_GAP+1.5)
+    page.locator("#release").click()
+    check(page, 12-ZERO_GAP+7.5)
+    # From the far limit jump directly to zero, then swap a thicker part
+    # into a closed clamp. Insertion must make room before enabling it.
+    page.locator("#thickness").select_option("6")
+    page.locator("#probe").click()
+    check(page, 51.8, stopped=True)
+    page.locator("#slide").fill("0")
+    check(page, 6-ZERO_GAP, contact=True)
+    page.locator("#thickness").select_option("16")
+    check(page, 18.375)
+    page.locator("#turns").fill("-1")
+    page.locator("#turns").press("Enter")
+    check(page, 16-ZERO_GAP, contact=True)
+    assert "请求 -1 圈" in page.locator("#request").inner_text()
+    page.locator("#release").click()
+    check(page, 16-ZERO_GAP+6)
+    page.locator("#thickness").select_option("0")
 
 
 def run(folder):
@@ -36,6 +96,7 @@ def run(folder):
         page.goto((folder / "helical.html").resolve().as_uri())
         page.wait_for_selector("canvas")
         check(page, 18.375)
+        assert page.locator("#thickness").input_value() == "12"
         page.screenshot(path=folder / "helical.png")
         canvas = page.locator("canvas")
         original = canvas.screenshot()
@@ -64,7 +125,24 @@ def run(folder):
         page.mouse.move(x - 95, y - 45, steps=3)
         page.mouse.up()
         check(page, 20.25)
+        # Returning the pin towards zero must hit the same face as a numeric
+        # drive. At 8 turns the pin has its original phase and 0.203 mm play.
         page.locator("#home").click()
+        page.locator("#side").click()
+        page.locator("#turns").fill("8")
+        page.locator("#turns").press("Enter")
+        check(page, 12)
+        for step in range(8):
+            a = math.radians(-12 - 15*step)
+            page.mouse.move(x + math.cos(a)*radius, y - math.sin(a)*radius)
+            if step == 0:
+                page.mouse.down()
+        page.mouse.up()
+        check(page, 12-ZERO_GAP, contact=True)
+        page.locator("#release").click()
+        check(page, 18.375)
+        page.locator("#home").click()
+        check_clamping(page, folder)
         page.locator("#reset").click()
         check(page, 0)
         page.locator("#rotation").fill("1")
@@ -109,6 +187,11 @@ def run(folder):
         check(page, 18.375)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=folder / "helical-mobile.png", full_page=True)
+        page.locator("#reset").click()
+        check(page, 12-ZERO_GAP, contact=True)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#release").click()
+        check(page, 18.375)
         browser.close()
     assert not errors, errors
 

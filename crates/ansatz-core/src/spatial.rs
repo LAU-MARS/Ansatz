@@ -61,12 +61,20 @@ type Graph = BTreeMap<Group, BTreeMap<Group, Vec<(u32, Pin)>>>;
 #[derive(Default)]
 pub(crate) struct Linkages {
     pub(crate) sliders: slider::Sliders,
+    pub(crate) screws: BTreeMap<u32, Screw>,
     drives: BTreeMap<u32, (Group, Group, Hinge, Hinge)>,
     cylinders: BTreeMap<u32, (Group, Group, Hinge, Hinge)>,
     neighbors: Graph,
     fixed: BTreeSet<Group>,
     // Indices of the representatives in the raw, expanded entity array.
     representatives: BTreeMap<Group, usize>,
+}
+
+pub(crate) struct Screw {
+    pub lead: f64,
+    base: Group,
+    follower: Group,
+    hinge: Hinge,
 }
 
 enum Shape {
@@ -133,6 +141,23 @@ impl Linkages {
                 }
                 ConstraintKind::Fixed { a, .. } => {
                     graph.fixed.insert(assembly.group_of(a));
+                    continue;
+                }
+                ConstraintKind::Helical {
+                    a, b, a_axis, lead, ..
+                } => {
+                    graph.screws.insert(
+                        c.id,
+                        Screw {
+                            lead,
+                            base: assembly.group_of(a),
+                            follower: assembly.group_of(b),
+                            hinge: Hinge {
+                                body: index[&a],
+                                axis: a_axis,
+                            },
+                        },
+                    );
                     continue;
                 }
                 ConstraintKind::Revolute {
@@ -206,6 +231,12 @@ impl Linkages {
         }
         graph.sliders = slider::Sliders::new(&graph, &rails);
         graph
+    }
+
+    pub fn grounded_screw(&self, id: u32, follower: Group) -> Option<Hinge> {
+        let s = self.screws.get(&id)?;
+        (s.follower == follower && self.fixed.contains(&s.base) && !self.fixed.contains(&follower))
+            .then_some(s.hinge)
     }
 
     /// Work in the instantaneous frame of the drive's first side. Prefer the

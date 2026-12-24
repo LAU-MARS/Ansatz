@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>螺旋副 · C 型夹具 | Ansatz</title>
+<title>螺旋副 · C 型夹具接触截停 | Ansatz</title>
 <!--LICENSE-->
 <style>
 :root { --ink:#102d3f; --muted:#556d7d; --line:#dae4e9; --teal:#087666; --orange:#bc5a18;
@@ -36,6 +36,9 @@ main { display:grid; grid-template-columns:minmax(0,1fr) clamp(350px,29vw,417px)
 #dimensions { pointer-events:none; overflow:hidden }
 #dimensions text { fill:#086e64; font:600 13px var(--num); stroke:white; stroke-width:5px; paint-order:stroke; stroke-linejoin:round }
 #dimensions path { stroke:#168e81; stroke-width:1.25; fill:none }
+#dimensions.contact path { stroke:#b83853; stroke-width:2 }
+#dimensions.contact text { fill:#ae2747 }
+#contactPoint { fill:#b83853; stroke:white; stroke-width:2 }
 .tools,.caption { margin:18px 3% 0; flex-wrap:wrap }
 .tools b { font:600 13px var(--num) }
 .tools button { padding:6px 11px; font-size:13px }
@@ -43,13 +46,26 @@ main { display:grid; grid-template-columns:minmax(0,1fr) clamp(350px,29vw,417px)
 .legend { gap:17px }
 .legend span { gap:6px }
 .legend i { width:10px; height:10px; border-radius:3px }
+#pieceKey i { background:#7462c4 }
+#pieceKey.contact i { background:#c24161 }
 .rail { flex-direction:column; align-items:stretch; gap:8px; padding:15px 20px 17px; margin:0 3% 3%;
         background:#ffffffee; border-radius:14px; border:1px solid #d6e1e8; box-shadow:0 6px 26px #102b410c }
+.fixture { display:flex; align-items:center; gap:12px; padding-bottom:11px; margin-bottom:2px;
+           border-bottom:1px solid var(--line); font-size:13px }
+.fixture label,.fixture button { display:flex; align-items:center; gap:7px }
+.fixture button { justify-content:center; font-weight:600; min-width:76px }
+.fixture svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.9 }
+.fixture select { font:600 14px var(--num); padding:7px 8px; min-width:86px }
+.separation { color:var(--muted); display:flex; align-items:center; gap:8px; margin-right:auto }
+#clearance { color:var(--teal); font:600 16px var(--num) }
+.contact #clearance { color:#ac2846 }
+#clamp { background:var(--teal); border-color:var(--teal); color:white }
+#clamp:hover { background:#075c51 }
 .transport { margin-bottom:4px; gap:7px }
 .transport button,.transport select { font-size:13px; padding:6px 10px }
-#play { display:flex; align-items:center; justify-content:center; gap:8px; background:var(--teal); border-color:var(--teal); color:white; min-width:94px; padding:8px 12px; font-weight:600 }
+#play { display:flex; align-items:center; justify-content:center; gap:8px; color:var(--teal); min-width:94px; padding:7px 10px; font-weight:600 }
 #play svg { width:15px; fill:currentColor }
-#play:hover { background:#075c51 }
+#play:hover { background:#e6f6f2 }
 #play[aria-pressed=true] #triangle,#play[aria-pressed=false] #pause { display:none }
 #reset { margin-left:auto }
 .axis { display:grid; align-items:center; grid-template-columns:70px 1fr 119px; gap:14px; font-size:13px }
@@ -63,6 +79,7 @@ aside { background:white; border-left:1px solid var(--line); padding:23px clamp(
 .live { background:#e1f5ee; color:var(--teal); font-weight:600; font-size:12px; padding:4px 9px; border-radius:20px; gap:6px }
 .live:before { content:""; width:6px; height:6px; background:currentColor; border-radius:50% }
 .live.stop { color:#974809; background:#fff0de }
+.live.contact { color:#ac2846; background:#fce7ec }
 .live.error { color:#b32823; background:#ffe8e4 }
 h1 { font-size:26px; margin:6px 0 3px; line-height:1.4 }
 p,footer { color:var(--muted); font-size:13px; line-height:1.7 }
@@ -82,6 +99,7 @@ h2 { font-size:14px; font-weight:650 }
 .switch button { flex:1; padding:6px 5px; font-size:13px }
 #request { margin-top:7px; min-height:21px; font-size:12px; color:#546c7c }
 #request.stop { color:#984d0c }
+#request.contact { color:#ac2846 }
 #request.error { color:#b32823 }
 .detail .row { color:var(--muted); margin-top:9px; font-size:13px }
 .detail strong { font:600 14px var(--num); color:var(--ink) }
@@ -100,6 +118,10 @@ footer { font-size:11px; margin-top:10px; color:#637887 }
   .rail { padding:13px }
   .axis { gap:8px; grid-template-columns:60px 1fr 112px }
   .transport button,.transport select { padding:6px 7px }
+  .fixture { gap:8px }
+  .fixture button { min-width:0; padding:6px 9px }
+  .separation { gap:4px }
+  #clearance { font-size:14px }
   #play { min-width:80px }
   .tools button { padding:6px 8px }
 }
@@ -125,16 +147,31 @@ footer { font-size:11px; margin-top:10px; color:#637887 }
   #dial { max-width:142px }
   h1 { font-size:22px }
 }
+@media(max-width:940px) and (min-width:836px), (max-width:510px) {
+  .fixture { display:grid; grid-template-columns:1fr 1fr; gap:9px; padding-bottom:9px }
+  .fixture label,.separation { justify-content:space-between }
+  .separation { margin:0 0 0 auto; gap:7px }
+  .fixture select { padding:5px; font-size:13px }
+  .legend { gap:10px; flex-wrap:wrap }
+}
 @media(max-width:510px) {
+  .tools b { display:none }
+  .tools .group { width:100%; justify-content:center }
   .transport { display:grid; grid-template-columns:1.2fr 1fr 1fr 1fr; gap:5px }
   .transport button { padding:6px 4px }
-  #play { min-width:0; gap:4px }
+  #play { min-width:0; gap:4px; padding-inline:2px }
   #speed { grid-column:1/3; grid-row:2; text-align:center }
   #reset { grid-row:2; grid-column:3/5; margin:0 }
   .rail { padding:10px 11px }
   .axis { grid-template-columns:53px 1fr 90px; font-size:12px; gap:5px }
   .entry input { width:69px; font-size:12px; padding:6px 3px }
   .entry { font-size:11px; gap:4px }
+}
+@media(max-width:350px) {
+  .tools button { padding-inline:5px }
+  .fixture label,.separation { font-size:12px; gap:4px }
+  .fixture select { min-width:74px; padding:4px }
+  #play svg { display:none }
 }
 </style>
 <header>
@@ -147,26 +184,38 @@ footer { font-size:11px; margin-top:10px; color:#637887 }
   <div class="row tools">
    <b>82401_c5e8a654</b>
    <div class="group">
-    <button id="measure" aria-pressed="true">开口标注</button>
+    <button id="measure" aria-pressed="true">尺寸标注</button>
+    <button id="closeup" aria-pressed="false">夹口特写</button>
     <button id="side" aria-pressed="false">端视图</button>
     <button id="home">视角复位</button>
    </div>
   </div>
   <div id="viewport">
-   <svg id="dimensions" aria-hidden="true"><path id="witness"/><text id="opening" text-anchor="middle"/></svg>
+   <svg id="dimensions" aria-hidden="true"><path id="witness"/><circle id="contactPoint" r="5"/><text id="opening" text-anchor="middle"/></svg>
   </div>
   <div class="row caption">
-   <div class="legend"><span><i style="background:#e97c2c"></i>螺杆与压头</span><span><i style="background:#07867a"></i>横销</span><span><i style="background:#536d84"></i>夹具体</span></div>
+   <div class="legend"><span><i style="background:#e97c2c"></i>螺杆与压头</span><span><i style="background:#07867a"></i>横销</span><span><i style="background:#536d84"></i>夹具体</span><span id="pieceKey"><i></i>工件</span></div>
    <span class="hint">拖动横销拧螺杆 · 拖动空白旋转视角 · 滚轮缩放</span>
   </div>
   <div class="rail">
+   <div class="fixture" id="fixture">
+    <label>工件厚度<select id="thickness" aria-label="工件厚度">
+     <option value="0">无工件</option>
+     <option value="6">6 mm</option>
+     <option value="12" selected>12 mm</option>
+     <option value="16">16 mm</option>
+    </select></label>
+    <div class="separation"><span id="contactState">压头间隙</span><strong id="clearance">—</strong></div>
+    <button id="clamp"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 10H7L3 6M7 10L3 14M19 10H13L17 6M13 10L17 14M10 2V18"/></svg>夹紧</button>
+    <button id="release"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 10H2L6 6M2 10L6 14M12 10H18L14 6M18 10L14 14M10 2V18"/></svg>松开</button>
+   </div>
    <div class="transport">
     <button id="play" aria-pressed="false"><svg viewBox="0 0 24 24"><path id="triangle" d="M5 3 21 12 5 21Z"/><path id="pause" d="M5 4H10V20H5ZM14 4H19V20H14Z"/></svg><span id="action">连续转动</span></button>
     <button id="reverse">反向</button>
     <select id="speed" aria-label="转速">
      <option value="0.25">0.25 转/秒</option>
-     <option value="1" selected>1 转/秒</option>
-     <option value="3">3 转/秒</option>
+     <option value="1">1 转/秒</option>
+     <option value="3" selected>3 转/秒</option>
     </select>
     <button id="minus">−1 圈</button>
     <button id="plus">+1 圈</button>
@@ -179,7 +228,7 @@ footer { font-size:11px; margin-top:10px; color:#637887 }
  <aside>
   <div class="row"><span class="stamp">FUSION 360 GALLERY</span><span class="live" id="state">初始化</span></div>
   <h1>C 型夹具 · 螺旋副</h1>
-  <p>拖动绿色横销或下方滑块。从手柄端看，逆时针松开，顺时针夹紧。</p>
+  <p>点击“夹紧”或拖动横销。压头接触工件时自动截停，反转即可松开。</p>
   <div class="reading">
    <svg id="dial" viewBox="-74 -74 148 148" aria-label="单圈转角">
     <circle r="63" fill="#f5faf9" stroke="#d4e9e5" stroke-width="5"/>
@@ -208,7 +257,7 @@ footer { font-size:11px; margin-top:10px; color:#637887 }
    <p class="details" id="fit"></p>
    <p class="details">原始 Cyl1 允许独立滑移和旋转。本例改用螺旋副，保留 0–51.8 mm 相对行程。导出姿态为零位，横销与压头沿用刚接。</p>
   </section>
-  <footer><span id="version"></span> · 第 06 卷 · 仅供非商业研究<br>夹具开口由网格端面估算。未计算接触、碰撞或夹紧力。</footer>
+  <footer><span id="version"></span> · 第 06 卷 · 仅供非商业研究<br>Parry 连续检测圆柱压头与新增长方体工件。未计算夹紧力。</footer>
  </aside>
 </main>
 <script id="scenes" type="application/json">__SCENES__</script>

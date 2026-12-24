@@ -91,6 +91,20 @@ contains the last accepted pose. See the
 [assembly examples](https://github.com/LAU-MARS/Ansatz/tree/v0.5.0/scripts/fusion360)
 for branch selection and an interactive C-clamp.
 
+### Guarded helical motion
+
+Use `session.driveCoordinateGuarded(jointId, coordinate, target, guard)`
+for a grounded +Y screw with a coaxial cylindrical pad and a fixed, axis-aligned
+workpiece. See `ScrewGuard` and `GuardedEnvelope` in `types/ansatz.d.ts`.
+The guard is per call. Use it for each drive while the workpiece is present.
+The ordinary drive methods only enforce the assembly constraints and limits.
+
+On interception, `result.motion.stopped` is `"collision"` and
+`result.motion.report` contains the solved pose at contact.
+`result.contact` gives both IDs, a world-space point and normal, and
+`toi` as a fraction of the limit-clipped travel. A separating drive is
+allowed. Insert the workpiece with the clamp open to avoid initial overlap.
+
 ## Supported geometry
 
 3D assembly constraints are implemented and solvable: `mate` (planar contact),

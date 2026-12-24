@@ -1,0 +1,19 @@
+[package]
+name = "ansatz-collision"
+description = "Continuous collision queries and guarded assembly motion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ansatz-core = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+# Scalar shape casts use no maps. Enable deterministic math directly because
+# Parry 0.22's enhanced-determinism also enables indexmap/std.
+nalgebra = { workspace = true, features = ["libm-force"] }
+parry3d-f64 = { version = "0.22.1", default-features = false, features = ["required-features", "alloc"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

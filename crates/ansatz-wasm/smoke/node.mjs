@@ -296,6 +296,36 @@ for (const Session of [wasm.AssemblySession, wasm.MotionSession]) {
     session.free();
   }
 }
+// Same grounded screw and welded pad as ansatz-collision/tests/guard.rs.
+// The end pose would be clear on the far side of the workpiece.
+{
+  const y = { origin: zero, direction: { ...zero, y: 2 } };
+  const model = { entities: [...rig.entities.slice(0, 2), { ...rig.entities[2], id: 4 }],
+    constraints: [rig.constraints[0], { id: 2, kind: {
+      type: 'helical', a: 1, b: 2, a_axis: y, b_axis: y, lead: 0.25,
+    } }] };
+  const session = new wasm.MotionSession({ model, welds: [[2,4]],
+    limits: [{ joint_id: 2, coordinate: 'slide', min: -2, max: 2 }] });
+  const guard = { moving: 4, obstacle: 5, radius: 0.75, length: 0.25, front: 0,
+    center: [0,0,0], half_extents: [1,0.5,1] };
+  try {
+    assert.equal(session.driveCoordinate(2, 'slide', 1.5).result.reached, true);
+    const { motion, contact } = session.driveCoordinateGuarded(2, 'rotation', -12*Math.PI, guard).result;
+    assert.equal(motion.stopped, 'collision');
+    assert.equal(motion.reached, false);
+    assert.equal(motion.applied, 4*Math.PI);
+    assert.deepEqual(contact, { moving: 4, obstacle: 5, toi: 1/3, point: [0.75,0.5,0], normal: [0,1,0] });
+    const retry = session.driveCoordinateGuarded(2, 'slide', -1, guard).result;
+    assert.equal(retry.contact.toi, 0);
+    assert.equal(retry.motion.applied, 0.5);
+    const before = session.snapshot();
+    assert.equal(session.driveCoordinateGuarded(2, 'slide', 0, { ...guard, typo: 1 }).ok, false);
+    assert.deepEqual(session.snapshot(), before);
+    assert.equal(session.driveCoordinateGuarded(2, 'slide', 1.5, guard).result.contact, null);
+  } finally {
+    session.free();
+  }
+}
 // A shaft can pass through a housing only when the host supplies that evidence.
 {
   const housing = { id: 1, min: [0, 0, 0], max: [10, 10, 5], fixed: true };

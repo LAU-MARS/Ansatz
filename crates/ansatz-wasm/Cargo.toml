@@ -17,6 +17,7 @@ crate-type = ["cdylib", "rlib"]
 wasm-opt = false
 
 [dependencies]
+ansatz-collision = { workspace = true }
 ansatz-motion = { workspace = true }
 ansatz-planner = { workspace = true }
 ansatz-core = { workspace = true, features = ["serde"] }
