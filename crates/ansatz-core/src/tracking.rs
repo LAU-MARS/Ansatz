@@ -25,6 +25,12 @@ const MAX_HELICAL_STEPS: u32 = 4096;
 const MAX_TRIALS: u32 = 2048;
 const MAX_BACKTRACKS: u32 = 12;
 const MAX_LIMIT_REFINEMENTS: u32 = 28;
+const MAX_GUARD_RETRIES: u32 = 96;
+
+struct Hooks<A, G> {
+    accept: A,
+    guard: G,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -370,6 +376,11 @@ impl MotionSession {
         r
     }
 
+    /// Weld group per entity, in snapshot order. Group IDs are session-local.
+    pub fn weld_groups(&self) -> impl Iterator<Item = usize> + '_ {
+        self.reference.iter().map(|e| self.assembly.group_of(e.id))
+    }
+
     /// Assemble a chosen combination at the measured initial input. Signs
     /// follow lexicographic circuit joint IDs. This discrete initialization
     /// is never a motion step. Invalid combinations leave the session intact.
@@ -563,7 +574,33 @@ impl MotionSession {
         id: u32,
         channel: Option<Coordinate>,
         target: f64,
-        mut accept: impl FnMut(f64, &IncrementalReport, &[BranchState]),
+        accept: impl FnMut(f64, &IncrementalReport, &[BranchState]),
+    ) -> Result<TrackedReport, SolveError> {
+        self.drive_with_hooks(id, channel, target, accept, |_, _, _| true)
+    }
+
+    /// Check each solved interval before committing any component, phase or
+    /// reversal seed. The guard receives both poses and the largest angular
+    /// change of any body, in radians, including bodies without geometry.
+    /// A false result asks for a smaller interval. Repeated
+    /// rejection stops at the last accepted pose with `Collision`.
+    pub fn drive_guarded(
+        &mut self,
+        id: u32,
+        channel: Option<Coordinate>,
+        target: f64,
+        guard: impl FnMut(&IncrementalReport, &IncrementalReport, f64) -> bool,
+    ) -> Result<TrackedReport, SolveError> {
+        self.drive_with_hooks(id, channel, target, |_, _, _| {}, guard)
+    }
+
+    fn drive_with_hooks(
+        &mut self,
+        id: u32,
+        channel: Option<Coordinate>,
+        target: f64,
+        accept: impl FnMut(f64, &IncrementalReport, &[BranchState]),
+        guard: impl FnMut(&IncrementalReport, &IncrementalReport, f64) -> bool,
     ) -> Result<TrackedReport, SolveError> {
         if !target.is_finite() {
             return Err(invalid("Expected a finite target."));
@@ -638,7 +675,7 @@ impl MotionSession {
             {
                 Some(reason)
             } else {
-                self.follow(&mut result, id, goal, step, &rings, &mut accept)?
+                self.follow(&mut result, id, goal, step, &rings, Hooks { accept, guard })?
             }
         } else {
             Some(TrackingStop::Budget)
@@ -692,7 +729,10 @@ impl MotionSession {
         goal: f64,
         step: f64,
         rings: &Rings,
-        accept: &mut impl FnMut(f64, &IncrementalReport, &[BranchState]),
+        mut hooks: Hooks<
+            impl FnMut(f64, &IncrementalReport, &[BranchState]),
+            impl FnMut(&IncrementalReport, &IncrementalReport, f64) -> bool,
+        >,
     ) -> Result<Option<TrackingStop>, SolveError> {
         let key = (id, out.coordinate);
         let max_steps = self.step_budget(id);
@@ -715,6 +755,8 @@ impl MotionSession {
         };
         for nominal in self.history.targets(key, out.applied, goal, step, tol) {
             let retries_before = out.retries;
+            let mut guard_retries = 0;
+            let mut guard_step = f64::INFINITY;
             let mut trial = next_trial(out.applied, nominal, stride);
             let mut boundary: Option<(f64, Key)> = None;
             let mut confirming: Option<Key> = None;
@@ -723,7 +765,8 @@ impl MotionSession {
                 if out.steps + out.retries >= max_trials
                     || out.steps >= max_steps
                     || numerical_retries >= 4 * MAX_BACKTRACKS
-                    || out.retries - retries_before >= 4 * MAX_BACKTRACKS
+                    || out.retries - retries_before - guard_retries >= 4 * MAX_BACKTRACKS
+                    || guard_retries >= MAX_GUARD_RETRIES
                 {
                     return Ok(Some(TrackingStop::Budget));
                 }
@@ -754,6 +797,11 @@ impl MotionSession {
                             &self.limits,
                             self.tolerance,
                         );
+                        if let Ok((_, rotation)) = &verdict {
+                            if !(hooks.guard)(&out.report, report, *rotation) {
+                                verdict = Err((TrackingStop::Collision, None));
+                            }
+                        }
                         verdict.is_ok()
                     },
                 )?;
@@ -783,7 +831,7 @@ impl MotionSession {
                         out.applied = trial;
                         self.started = true;
                         out.branches = rings.states(&out.report.entities, self.tolerance);
-                        accept(trial, &out.report, &out.branches);
+                        (hooks.accept)(trial, &out.report, &out.branches);
                         if trial == nominal {
                             break;
                         }
@@ -797,12 +845,30 @@ impl MotionSession {
                                 return Ok(Some(TrackingStop::JointLimit));
                             }
                         } else {
-                            trial = next_trial(out.applied, nominal, stride);
+                            // A coarser sweep can be ambiguous even when both
+                            // half-intervals are safe. Allow the stride to grow.
+                            guard_step *= 2.;
+                            trial = next_trial(out.applied, nominal, stride.min(guard_step));
                             if trial == out.applied {
                                 return Ok(Some(TrackingStop::StepTooLarge));
                             }
                             halvings = 0;
                         }
+                    }
+                    Err((TrackingStop::Collision, _)) => {
+                        guard_retries += 1;
+                        out.retries += 1;
+                        guard_step = (trial - out.applied).abs() * 0.5;
+                        let half = out.applied + (trial - out.applied) * 0.5;
+                        if half == trial || half == out.applied || guard_step <= tol.min(1e-9) {
+                            return Ok(Some(TrackingStop::Collision));
+                        }
+                        // Retry from the same committed pose. A more distant
+                        // passive limit will be checked again if we pass here.
+                        boundary = None;
+                        confirming = None;
+                        halvings = 0;
+                        trial = half;
                     }
                     Err((reason, blocker)) => {
                         out.retries += 1;

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三角网格碰撞 · Fusion 360 装配体 | Ansatz</title>
+<!--LICENSE-->
+<style>
+:root {
+  --ink:#122f40; --muted:#516c7c; --line:#dbe5eb; --teal:#087a6a; --red:#b53f26;
+  --num:"Cascadia Mono",Consolas,monospace; color-scheme:light;
+}
+* { box-sizing:border-box }
+body,h1,h2,p,dl,dd { margin:0 }
+body { font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink); background:white }
+button { display:inline-flex; align-items:center; justify-content:center; gap:7px; font:inherit; cursor:pointer;
+  background:white; color:inherit; border:1px solid var(--line); border-radius:7px; padding:7px 10px; white-space:nowrap }
+button:hover:not(:disabled),button[aria-pressed=true] { background:#e4f6f1; border-color:#83c5bb; color:#046659 }
+button:disabled { color:#89a0ad; cursor:default }
+:focus-visible { outline:3px solid #18a99a; outline-offset:2px }
+svg { display:block }
+button svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+header { display:flex; align-items:stretch; background:#112d3d; color:white; padding:0 22px; gap:24px; height:64px }
+.brand { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:750 }
+.brand svg { width:31px }
+.brand small { font-size:14px; font-weight:400; padding-left:13px; border-left:1px solid #506878; color:#d3e6ef; white-space:nowrap }
+#samples { display:flex; overflow:auto; scrollbar-width:thin; margin-left:auto }
+#samples button { padding:0 18px; gap:9px; border:0; border-radius:0; border-bottom:3px solid transparent; background:transparent; color:#d7e5ec }
+#samples button:hover { background:#193c50; color:white }
+#samples button[aria-pressed=true] { color:white; background:#1e4459; border-color:#6ce4c5 }
+#samples span { color:#6ce4c5; font:600 12px var(--num) }
+main { display:grid; height:calc(100dvh - 64px); grid-template-columns:minmax(0,1fr) clamp(345px,28vw,404px) }
+#viewport { min-height:0; position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 43%,#fff 10%,#f5f8fa 68%,#eaf1f5) }
+canvas,#overlay { position:absolute; inset:0; width:100%; height:100%; display:block }
+#overlay,#axes { pointer-events:none }
+#contactPoint { fill:#e94b25; stroke:white; stroke-width:2.5 }
+#stopLabel { fill:#ae302a; font-size:12px; font-weight:600 }
+#stopLabel text { paint-order:stroke; stroke:#fff; stroke-width:4px; stroke-linejoin:round }
+.tools { position:absolute; inset:18px 20px auto; display:flex; gap:8px; flex-wrap:wrap; align-items:center; pointer-events:none }
+.tools button { pointer-events:auto; font-size:13px }
+#sample { font:600 13px var(--num); margin-right:auto; color:#435c70 }
+#axes { position:absolute; bottom:14px; left:16px; width:90px; height:90px; font:600 12px var(--num) }
+.hint { position:absolute; right:22px; bottom:21px; color:var(--muted); font-size:12px; pointer-events:none }
+aside { overflow:auto; border-left:1px solid var(--line); padding:0 22px }
+section { padding:19px 0; border-bottom:1px solid var(--line) }
+section:last-child { border:none }
+h1 { font-size:21px; line-height:1.3 }
+h2 { font-size:15px }
+.row { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.caption,.hint,dt { color:var(--muted); font-size:13px }
+#state { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; background:#ddf5ed;
+  color:#006953; padding:4px 9px; border-radius:5px; font-size:13px; font-weight:600 }
+#state::before { content:""; width:7px; height:7px; background:currentColor; border-radius:50% }
+#state[data-stop]:not([data-stop=""]) { color:var(--red); background:#ffebe3 }
+#driver { margin-top:7px }
+#crankInfo { margin-top:10px; font-size:13px }
+#stroke { font:600 17px var(--num) }
+#linkage { display:flex; flex-wrap:wrap; gap:5px 14px; margin-top:5px; color:var(--muted) }
+#crankInfo span,#pair div { display:flex; align-items:center; gap:7px }
+#crankInfo span::before,#pair div::before { content:""; width:11px; height:11px; border-radius:3px;
+  background:var(--swatch); flex-shrink:0; box-shadow:inset 0 0 0 1px #102f4015 }
+#stopper { width:100%; margin-top:8px; font-size:13px }
+#stopper[aria-pressed=true] { background:#fff0eb; color:var(--red); border-color:#efb5a1 }
+.values { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:18px 0 8px }
+.values dd { font:600 clamp(21px,1.8vw,26px)/1.4 var(--num) }
+#applied { color:var(--teal) }
+.range { position:relative; height:26px; display:flex; align-items:center; margin:0 8px }
+.range::before { content:""; width:100%; height:5px; border-radius:3px;
+  background:linear-gradient(to right,var(--teal) var(--accepted),#dce7ed var(--accepted)) }
+#target { width:calc(100% + 16px); position:absolute; left:-8px; margin:0; background:none;
+  cursor:ew-resize; height:100%; appearance:none }
+#target::-webkit-slider-thumb { appearance:none; width:16px; height:16px; border-radius:50%; background:var(--teal); border:2px solid white; box-shadow:0 0 0 1px var(--teal) }
+#target::-moz-range-thumb { width:12px; height:12px; border-radius:50%; background:var(--teal); border:2px solid white; box-shadow:0 0 0 1px var(--teal) }
+#requestTick { position:absolute; height:15px; border-left:2px solid var(--red); pointer-events:none }
+.scale { font:12px var(--num); color:var(--muted) }
+.actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:16px }
+.actions button { padding:9px }
+#play:enabled { color:white; border-color:var(--teal); background:var(--teal); font-weight:600 }
+#play:hover:enabled { background:#066556 }
+#play[aria-pressed=true] .playIcon,#play[aria-pressed=false] .pauseIcon { display:none }
+#pair { margin-top:11px; display:grid; gap:6px; overflow-wrap:anywhere; color:var(--muted); font-size:13px }
+#pair div { color:var(--ink); font-weight:600 }
+.metrics { display:grid; grid-template-columns:auto auto; gap:7px 12px; margin-top:11px; align-items:center }
+.metrics dd { text-align:right; font:600 13px var(--num) }
+#position { overflow-wrap:anywhere; font-size:12px }
+details { margin-top:10px; font-size:13px; color:var(--muted) }
+summary { color:var(--teal); cursor:pointer }
+details p { margin:7px 0 }
+#exemptions { list-style:none; max-height:145px; margin:0; padding:6px 9px; overflow:auto;
+  border:1px solid var(--line); border-radius:5px; overflow-wrap:anywhere }
+#exemptions li+li { margin-top:4px }
+#description { margin:9px 0 14px; line-height:1.7 }
+#version { font:12px var(--num); color:var(--muted) }
+#error { padding:11px; margin-top:15px; background:#fff0eb; color:var(--red); overflow-wrap:anywhere }
+[hidden] { display:none }
+@media(min-width:801px) and (max-height:825px) {
+  section { padding:13px 0 }
+  .values,.actions { margin-top:11px }
+  .metrics { gap:5px 10px }
+}
+@media(max-width:1030px) {
+  .brand small { display:none }
+  #samples button { padding:0 12px }
+  #sample { flex-basis:100% }
+}
+@media(max-width:800px) {
+  header { height:51px; padding:0 10px; gap:10px }
+  .brand { font-size:17px; gap:6px }
+  .brand svg { width:24px }
+  #samples button { padding:0 10px; gap:5px }
+  main { display:block; height:auto }
+  #viewport { height:clamp(270px,46dvh,490px) }
+  aside { border-left:0; border-top:1px solid var(--line); padding:0 16px; overflow:visible }
+  .tools { inset:10px 12px; gap:5px; justify-content:flex-end; align-content:flex-start }
+  .tools button { padding:6px 8px; font-size:12px; gap:4px }
+  #axes { width:62px; height:62px; bottom:5px; left:6px }
+  #sample { position:absolute; right:0; bottom:0; font-size:11px }
+  .hint { display:none }
+  #shell { position:absolute; right:0; bottom:20px }
+  section { padding:13px 0 }
+  .values,.actions { margin-top:10px }
+  .actions button { padding:8px 3px }
+}
+@media(max-width:600px) {
+  header { display:block; height:auto; padding:0 }
+  .brand { height:42px; padding:0 12px }
+  .brand small { display:inline; font-size:12px }
+  #samples button { flex:1; height:39px; padding:0 6px; border-top:1px solid #274454; font-size:13px }
+  #samples span { display:none }
+}
+</style>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="#6ce4c5" stroke-width="2.5" stroke-linejoin="round"><path d="M18 2 33 10 33 26 18 34 3 26 3 10Z M3 10 18 18 33 10 M18 18V34 M10.5 14L25.5 6 M18 26L33 18"/></svg>Ansatz <small>装配碰撞实验室</small></div>
+  <nav id="samples" aria-label="Fusion 360 装配体"></nav>
+</header>
+<main>
+  <div id="viewport">
+    <svg id="overlay" aria-hidden="true">
+      <g id="stopLabel" style="display:none">
+        <line stroke="#ae302a" stroke-width="1.5"/><circle r="3" stroke="white" stroke-width="1.5"/>
+        <text>测试挡块</text>
+      </g>
+      <circle id="contactPoint" r="6" style="display:none"/>
+    </svg>
+    <svg id="axes" viewBox="-45 -45 90 90" aria-hidden="true"></svg>
+    <div class="tools">
+      <span id="sample"></span>
+      <button id="shell" aria-pressed="true" hidden title="仅改变外壳显示，碰撞检测保持开启"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg>透明外壳</button>
+      <button id="edges" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M12 2 22 7.5V17L12 22 2 17V7.5Z M2 7.5 12 13 22 7.5 M12 13V22"/></svg>轮廓</button>
+      <button id="focus" aria-pressed="false" disabled title="仅查看接触的两个零件"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2V8 M12 16V22 M2 12H8 M16 12H22"/></svg>接触特写</button>
+      <button id="home"><svg viewBox="0 0 24 24"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/></svg>视角复位</button>
+    </div>
+    <div class="hint">拖动旋转　滚轮缩放　右键平移</div>
+  </div>
+  <aside>
+    <div id="error" role="alert" hidden></div>
+    <section>
+      <div class="row"><h1 id="title">装配体</h1><span id="state" role="status">加载中</span></div>
+      <div id="driver" class="caption"></div>
+      <div id="crankInfo" hidden>
+        <div class="row"><span id="piston"></span><strong id="stroke"></strong></div>
+        <div id="linkage"><span id="shaft"></span><span id="rod"></span><span id="slider"></span></div>
+      </div>
+      <dl class="values">
+        <div><dt>实际位置</dt><dd id="applied">—</dd></div>
+        <div><dt>请求位置</dt><dd id="requested">—</dd></div>
+      </dl>
+      <div class="range">
+        <input id="target" type="range" min="0" max="100" step="0.01" value="0" aria-label="拖动请求驱动位置">
+        <span id="requestTick" hidden></span>
+      </div>
+      <div class="row scale"><span id="from"></span><span id="to"></span></div>
+      <div class="actions">
+        <button id="play" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor"><path class="playIcon" d="M6 4 20 12 6 20Z" fill="currentColor"/><path class="pauseIcon" d="M7 5V19 M17 5V19" stroke-width="5"/></svg><span id="playText">推进至接触</span></button>
+        <button id="reverse"><svg viewBox="0 0 24 24"><path d="M10 6 4 12 10 18 M4 12H20"/></svg>反向退回</button>
+        <button id="probe"><svg viewBox="0 0 24 24"><path d="M4 5 15 12 4 19Z M20 5V19"/></svg>一步到终点</button>
+        <button id="reset"><svg viewBox="0 0 24 24"><path d="M4 11A8 8 0 1 1 6 17 M4 4V11H11"/></svg>重置运动</button>
+      </div>
+      <button id="stopper" aria-pressed="false" hidden>安装测试挡块</button>
+    </section>
+    <section>
+      <div class="row"><h2>接触零件</h2><span class="caption" id="clearance"></span></div>
+      <div id="pair"></div>
+      <dl class="metrics" id="witness" hidden>
+        <dt>间隙</dt><dd id="gap"></dd>
+        <dt>接触点 / mm</dt><dd id="position"></dd>
+      </dl>
+    </section>
+    <section>
+      <div class="row"><h2>网格碰撞检测</h2><span class="caption">本次请求</span></div>
+      <dl class="metrics">
+        <dt>零件 / 三角形</dt><dd id="geometry"></dd>
+        <dt>受检零件对</dt><dd id="pairs"></dd>
+        <dt title="同一刚性组及样本明确豁免的零件对">过滤零件对</dt><dd id="excluded"></dd>
+        <dt>候选零件对检测次数</dt><dd id="candidates"></dd>
+        <dt>三角形对检测次数</dt><dd id="triangle_tests"></dd>
+      </dl>
+      <details>
+        <summary>查看过滤规则和豁免清单</summary>
+        <p>同一刚性组内的零件对自动过滤。样本另列出 <span id="exemptionCount"></span> 对初始接触或近接触的零件，这些配对在整个行程中都不会触发截停。</p>
+        <ul id="exemptions"></ul>
+      </details>
+    </section>
+    <section>
+      <h2>装配说明</h2>
+      <p id="description" class="caption"></p>
+      <span id="version"></span>
+    </section>
+  </aside>
+</main>
+<script id="scenes" type="application/json">__SCENES__</script>
+<script id="wasm" type="application/octet-stream">__WASM__</script>
+<script type="module">/*BUNDLE*/</script>
+</html>

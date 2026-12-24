@@ -152,6 +152,28 @@ try {
   compiled.free();
 }
 const tracked = new wasm.MotionSession({model:rig,limits:[{joint_id:2,min:0}]});
+// A zero-thickness surface crosses a second sheet between two clear poses.
+{
+  const input = {model: {entities:rig.entities.slice(0,2), constraints:[rig.constraints[0],
+    {id:2,kind:{type:'prismatic',a:1,b:2,a_axis:axis,b_axis:axis}}]}};
+  const sheet = (entity,z) => ({entity,positions:[0,0,z, 1,0,z, 0,1,z],indices:[0,1,2]});
+  const guard = {meshes:[sheet(1,.41), sheet(2,0)], clearance:.01};
+  for (const bad of [{...guard, typo:true}, {...guard, meshes:[sheet(1,0),sheet(2,0)]}]) {
+    assert.throws(() => new wasm.MeshMotionSession(input,bad), e => e.ok===false);
+  }
+  const session = new wasm.MeshMotionSession(input,guard);
+  try {
+    const {motion,contact,stats} = session.drive(2,null,1).result;
+    assert.equal(motion.stopped,'collision');
+    assert.deepEqual(contact.pair,[1,2]);
+    assert.ok(Math.abs(motion.applied-.4)<1e-7 && stats.triangle_tests>0);
+    assert.deepEqual(session.snapshot().result,motion.report);
+    assert.equal(session.drive(2,'bad',0).ok,false);
+    assert.equal(session.drive(2,null,0).result.motion.reached,true);
+  } finally {
+    session.free();
+  }
+}
 try {
   const blocked=tracked.drive(2,-0.1).result;
   assert.equal(blocked.reached,false);

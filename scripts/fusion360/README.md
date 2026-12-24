@@ -1,5 +1,7 @@
 # Fusion 360 三维装配实验室
 
+[多零件网格碰撞实验](mesh_lab.md)使用 `local-data/fusion360/lab/mesh.html`。在夹爪、双臂剪切机、脚踏桶提手和多缸曲轴上体验自动截停、接触特写与反向脱离。曲轴页默认运转一周，黄色活塞上下往复 70 mm，安装测试挡块后可验证碰撞截停。
+
 [螺旋副夹具实验](helical_lab.md)使用 `local-data/fusion360/lab/helical.html`。拖动横销或输入进给量，WASM 内核实时求解四个零件的位姿。
 
 [可靠性对照页](reliability_lab.md)使用 `local-data/fusion360/lab/reliability.html`。

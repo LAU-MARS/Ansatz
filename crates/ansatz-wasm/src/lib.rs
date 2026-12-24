@@ -152,6 +152,43 @@ impl AssemblySession {
     }
 }
 
+/// A continuously guarded assembly. Meshes are decoded and indexed only once.
+#[wasm_bindgen]
+pub struct MeshMotionSession {
+    session: ansatz_collision::mesh::MeshMotionSession,
+}
+
+#[wasm_bindgen]
+impl MeshMotionSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(request: &JsValue, guard: &JsValue) -> Result<MeshMotionSession, JsValue> {
+        let decode = |e: serde_wasm_bindgen::Error| {
+            envelope_to_js(&Envelope::error("invalid_json", &e.to_string()))
+        };
+        let input = from_value(request.clone()).map_err(decode)?;
+        // Preserve unknown keys (including mistyped exclusions). Direct
+        // struct deserialization only visits known keys in serde-wasm-bindgen.
+        let geometry = from_value::<serde_json::Value>(guard.clone())
+            .and_then(|value| serde_json::from_value(value).map_err(serde_wasm_bindgen::Error::new))
+            .map_err(decode)?;
+        let session = ansatz_collision::mesh::MeshMotionSession::compile(input, geometry)
+            .map_err(|e| envelope_to_js(&Envelope::from_solve_error(&e)))?;
+        Ok(Self { session })
+    }
+
+    pub fn snapshot(&self) -> JsValue {
+        envelope_to_js(&ReportEnvelope::ok(self.session.snapshot()))
+    }
+
+    /// Pass null for a scalar joint or the coordinate name for a multi-axis joint.
+    pub fn drive(&mut self, joint_id: u32, channel: &JsValue, target: f64) -> JsValue {
+        match from_value(channel.clone()) {
+            Ok(axis) => result_to_js(self.session.drive(joint_id, axis, target)),
+            Err(e) => envelope_to_js(&Envelope::error("invalid_json", &e.to_string())),
+        }
+    }
+}
+
 /// Continuous drive session. A stopped request still returns an ok envelope
 /// with reached=false and the last accepted pose. Call free() when done.
 #[wasm_bindgen]

@@ -105,6 +105,34 @@ On interception, `result.motion.stopped` is `"collision"` and
 `toi` as a fraction of the limit-clipped travel. A separating drive is
 allowed. Insert the workpiece with the clamp open to avoid initial overlap.
 
+### Assembly mesh collision
+
+Use `MeshMotionSession` for moving triangle surfaces, including two moving
+parts. Each body supplies one local mesh with flat xyz positions and zero-based
+index triples. All lengths, including `clearance`, use the model unit.
+
+```js
+const { MeshMotionSession } = require('ansatz-wasm')
+const session = new MeshMotionSession(trackingInput, { meshes, exclude, clearance })
+try {
+  const response = session.drive(jointId, null, target) // scalar joint
+  if (!response.ok) throw Error(response.error.message)
+  const { motion, contact } = response.result
+  render(motion.report.entities)
+  if (motion.stopped === 'collision') console.log(contact.pair, contact.gap)
+} finally {
+  session.free()
+}
+```
+
+Use a coordinate name in place of `null` for a named drive. A stopped drive
+keeps the accepted prefix. Check `motion.reached` before continuing.
+Construction rejects initial surface contacts within clearance, except for
+welded groups or explicit `exclude` pairs. Exclusions persist for all drives.
+Only supplied surfaces are tested. Initial solid containment, contact forces
+and arbitrary paths between solved poses are outside this check. See
+`MeshGuard`, `MeshContact` and `MeshEnvelope` in `types/ansatz.d.ts`.
+
 ## Supported geometry
 
 3D assembly constraints are implemented and solvable: `mate` (planar contact),

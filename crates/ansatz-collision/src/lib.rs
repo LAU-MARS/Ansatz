@@ -3,6 +3,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+pub mod mesh;
+
 use ansatz_core::{
     incremental::Coordinate,
     tracking::{MotionSession, TrackedReport, TrackingStop},

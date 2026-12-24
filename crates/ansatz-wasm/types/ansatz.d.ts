@@ -369,6 +369,26 @@ export interface CollisionContact {
   normal: [number, number, number];
 }
 export type GuardedEnvelope = ReportEnvelope<{ motion: TrackedReport; contact: CollisionContact | null }>;
+/** Body-local, flat xyz coordinates and zero-based index triples. */
+export interface MeshGuard {
+  meshes: { entity: EntityId; positions: number[]; indices: number[] }[];
+  /** Persistent intentional pair exclusions, in addition to welded groups. */
+  exclude?: [EntityId, EntityId][];
+  clearance: number;
+}
+export interface MeshContact {
+  pair: [EntityId, EntityId];
+  triangles: [number, number];
+  /** World-space witness midpoint and direction from the first body to the second. */
+  point: [number, number, number];
+  normal: [number, number, number];
+  gap: number;
+}
+export type MeshEnvelope = ReportEnvelope<{
+  motion: TrackedReport;
+  contact: MeshContact | null;
+  stats: { pairs: number; excluded: number; candidates: number; triangle_tests: number };
+}>;
 export type TrackedPathEnvelope = ReportEnvelope<TrackedPath>;
 
 /** plan() 按初始装配的世界坐标轴逐件拆出，完成一步后移除该零件。 */

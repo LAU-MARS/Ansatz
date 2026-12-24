@@ -22,6 +22,8 @@ flowchart TB
         CLI[ansatz-cli<br/>stdin / stdout / stderr / exit]
         Planner[ansatz-planner<br/>拆卸顺序与阻挡诊断]
         Motion[ansatz-motion<br/>动作执行与轨迹记录]
+        Collision[ansatz-collision<br/>网格扫掠与截停]
+        Parry[Parry f64<br/>三角网格 BVH 与几何查询]
         Core[ansatz-core<br/>验证、求解、诊断]
         Types[model / report<br/>共享数据契约]
         Math[libm + nalgebra<br/>纯 Rust 数学与密集 SVD]
@@ -34,6 +36,7 @@ flowchart TB
     RustHost -->|类型化调用| Core
     RustHost --> Planner
     RustHost --> Motion
+    RustHost --> Collision
     CHost -->|UTF-8 JSON| FFI
     Browser -->|对象或 JSON 字符串| WASM
     NodeHost -->|对象或 JSON 字符串| NAPI
@@ -46,6 +49,9 @@ flowchart TB
     CLI --> Motion
     WASM --> Planner
     WASM --> Motion
+    WASM --> Collision
+    Collision -->|候选位姿提交前检查| Core
+    Collision --> Parry
     Planner -->|共享错误类型| Core
     Motion -->|连续关节驱动| Core
     Core --> Types
@@ -74,6 +80,7 @@ flowchart TB
 | `ansatz-core::linalg` | 平移/旋转列三元组均衡、有界 SVD、阻尼伪逆、秩与条件估计 | [linalg.rs](../crates/ansatz-core/src/linalg.rs)，包括模块内预算和有限数测试 |
 | `ansatz-planner` | 轴向拆出顺序、先拆条件和各方向阻挡件 | [实现](../crates/ansatz-planner/src/lib.rs)、[规划测试](../crates/ansatz-planner/tests/planner.rs) |
 | `ansatz-motion` | 刚体装拆动作、释放约束与可逆轨迹 | [实现](../crates/ansatz-motion/src/lib.rs)、[样例复核](../scripts/grabcad/verify.py) |
+| `ansatz-collision` | 圆柱压头与工件、装配级三角网格运动截停 | [实现](../crates/ansatz-collision/src/mesh.rs)、[解析反例](../crates/ansatz-collision/tests/mesh.rs)、[Fusion 实验](../scripts/fusion360/mesh_lab.md) |
 | `ansatz-ffi` | C ABI、UTF-8 JSON、错误信封及返回字符串回收 | [lib.rs](../crates/ansatz-ffi/src/lib.rs)、[ansatz.h](../crates/ansatz-ffi/include/ansatz.h)、[ffi_smoke.py](../crates/ansatz-ffi/smoke/ffi_smoke.py) |
 | `ansatz-wasm` | JS 对象/字符串转换、单线程 WASM、npm 包 | [lib.rs](../crates/ansatz-wasm/src/lib.rs)、[类型声明](../crates/ansatz-wasm/types/ansatz.d.ts)、[node smoke](../crates/ansatz-wasm/smoke/node.mjs) |
 | `ansatz-node` | napi-rs 原生 JS 对象/字符串 API | [lib.rs](../crates/ansatz-node/src/lib.rs)、[native smoke](../crates/ansatz-node/smoke/native.mjs) |
@@ -367,6 +374,25 @@ flowchart LR
 [`plan` 输入](../schema/plan-input.schema.json)只描述直线拆出条件。[规划报告](../schema/plan-report.schema.json)区分扫掠包围盒与宿主提供的阻挡集。
 宿主结合装配模型和规划结果生成[`sequence` 输入](../schema/sequence-input.schema.json)。[轨迹报告](../schema/sequence-report.schema.json)保留完整动作，受阻时回到该动作开始前的状态。
 逆序回放复用原轨迹。几何阻挡与关节驱动分别验证，均不保证全程无碰撞。详见 [ADR 0015](adr/0015-disassembly-planning-and-playback.md)。
+
+### 带碰撞检测的关节驱动
+
+`MeshMotionSession` 持有连续求解会话和各零件局部坐标系下的三角网格。求解器先检查收敛、分支、角度增量和限位。几何检查在写入状态之前执行，能同时看到上一帧和当前候选帧中所有展开的刚体。
+
+```mermaid
+flowchart LR
+    A[驱动目标] --> B[求解候选子步]
+    B --> C[装配包围盒排序与筛选]
+    C --> D[双 BVH 遍历与三角形扫掠]
+    D -->|区间分离| E[提交位姿、相位与回程记录]
+    E -->|目标未到| B
+    D -->|无法确定分离| F{还能细分}
+    F -->|是| G[缩短驱动步长]
+    G --> B
+    F -->|达到分辨率| H[返回上次安全位姿与接触信息]
+```
+
+同组刚接件和显式排除对不参与截停。普通驱动和装拆轨迹继续使用原有语义。几何假设、停止原因与限制见 [ADR 0016](adr/0016-mesh-motion-guard.md)。
 
 ## 7. 已知缺口与未来职责
 
