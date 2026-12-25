@@ -14,7 +14,9 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const wasm = require(path.join(here, '..', 'pkg-node', 'ansatz_wasm.js'));
+const wasm = require(process.env.ANSATZ_WASM_DIR
+  ? path.resolve(process.env.ANSATZ_WASM_DIR)
+  : path.join(here, '..', 'pkg-node', 'ansatz_wasm.js'));
 
 const PARITY_DIR = path.join(here, '..', '..', 'ansatz-core', 'tests', 'parity');
 
@@ -33,6 +35,10 @@ const bitsOf = (n) => {
 const parseHex = (s) => BigInt(s);
 
 console.log(`wasm version() = ${wasm.version()}`);
+
+const version = readFileSync(path.join(here, '../../../Cargo.toml'), 'utf8')
+  .match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+assert.equal(wasm.version(), version, 'Rebuild ansatz-wasm or check ANSATZ_WASM_DIR');
 
 const cases = readdirSync(PARITY_DIR)
   .filter((f) => f.endsWith('.model.json'))
@@ -346,6 +352,83 @@ for (const Session of [wasm.AssemblySession, wasm.MotionSession]) {
     assert.equal(session.driveCoordinateGuarded(2, 'slide', 1.5, guard).result.contact, null);
   } finally {
     session.free();
+  }
+}
+// The driver pushes a free follower up to a stop, then leaves it there.
+{
+  const input = JSON.parse(readFileSync(new URL('../../../scripts/contact_lab/push.json', import.meta.url), 'utf8'));
+  for (const bad of [
+    { ...input, exclusions: [] },
+    { ...input, assembly: { ...input.assembly, limit: [] } },
+    { ...input, boxes: input.boxes.map(box => ({ ...box, extent: 1 })) },
+  ]) {
+    assert.throws(() => new wasm.ContactSession(bad),
+      e => e.ok === false && e.error.kind === 'invalid_json' && e.error.message.includes('unknown field'));
+  }
+  for (const invalid of [
+    { ...input, driver: 999 },
+    { ...input, assembly: { ...input.assembly, limits: [{ joint_id: 11, max: Infinity }] } },
+  ]) {
+    assert.throws(() => new wasm.ContactSession(invalid),
+      e => e.ok === false && e.error.kind === 'invalid_model');
+  }
+  const session = new wasm.ContactSession(input);
+  const follower = r => r.report.joints.find(j => j.constraint_id === 11).value;
+  try {
+    const initial = session.snapshot();
+    assert.equal(initial.ok, true);
+    assert.equal(initial.result.applied, 0);
+    const push = session.drive(4);
+    assert.equal(push.ok, true);
+    assert.equal(push.result.reached, true);
+    assert.deepEqual(push.result.events, [{ pair: [2, 3], at: 2, kind: 'engage' }]);
+    assert.equal(follower(push.result), 6);
+    const stop = session.drive(20);
+    assert.equal(stop.ok, true);
+    assert.equal(stop.result.reached, false);
+    assert.equal(stop.result.stopped, 'blocked');
+    assert.deepEqual(stop.result.blocking_pair, [3, 4]);
+    assert.equal(stop.result.applied, 7);
+    assert.equal(follower(stop.result), 9);
+    const before = session.snapshot();
+    assert.equal(session.drive(NaN).error.kind, 'invalid_model');
+    assert.deepEqual(session.snapshot(), before);
+    const retreat = session.drive(-1);
+    assert.equal(retreat.result.reached, true);
+    assert.equal(retreat.result.applied, -1);
+    assert.deepEqual(retreat.result.events, [{ pair: [2, 3], at: 7, kind: 'release' }]);
+    assert.equal(follower(retreat.result), follower(stop.result));
+  } finally {
+    session.free();
+  }
+}
+// Terminal cam travel applies to the entire gear chain, including long drives.
+{
+  const load = name => JSON.parse(readFileSync(new URL('../../../scripts/rotary_lab/' + name + '.json', import.meta.url), 'utf8'));
+  const input = load('reducer');
+  for (const bad of [
+    { ...input, driver: 1 },
+    { ...input, load: { ...input.load, limit: 2 } },
+  ]) {
+    assert.throws(() => new wasm.RotarySession(bad), e => !e.ok && e.error.kind === 'invalid_json');
+  }
+  assert.throws(() => new wasm.RotarySession({ ...input, load: { ...input.load, max_lift: Infinity } }),
+    e => !e.ok && e.error.kind === 'invalid_model');
+  input.load.max_lift = 6;
+  const train = new wasm.RotarySession(input);
+  try {
+    assert.equal(train.geometry().result.parts.length, 6);
+    const r = train.drive(24 * Math.PI).result;
+    assert.equal(r.stopped, 'joint_limit');
+    assert.deepEqual(r.blocking_pair, [5, 6]);
+    assert.ok(Math.abs(r.poses.at(-1).lift - 6) < 1e-9);
+    const before = train.snapshot();
+    assert.equal(train.drive(NaN).error.kind, 'invalid_model');
+    assert.deepEqual(train.snapshot(), before);
+    assert.ok(train.drive(r.applied - 0.001).result.reached);
+    assert.ok(train.drive(0).result.reached);
+  } finally {
+    train.free();
   }
 }
 // A shaft can pass through a housing only when the host supplies that evidence.

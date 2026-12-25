@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "ansatz-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ansatz-core",
  "ansatz-motion",
@@ -26,18 +26,20 @@ dependencies = [
 
 [[package]]
 name = "ansatz-collision"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ansatz-core",
+ "libm",
  "nalgebra",
  "parry3d-f64",
+ "schemars",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "ansatz-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ansatz-core",
  "libm",
@@ -49,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "ansatz-ffi"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ansatz-core",
  "cbindgen",
@@ -59,9 +61,11 @@ dependencies = [
 
 [[package]]
 name = "ansatz-motion"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
+ "ansatz-collision",
  "ansatz-core",
+ "libm",
  "schemars",
  "serde",
  "serde_json",
@@ -69,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "ansatz-node"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ansatz-core",
  "napi",
@@ -81,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "ansatz-planner"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ansatz-core",
  "libm",
@@ -92,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "ansatz-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ansatz-collision",
  "ansatz-core",

@@ -69,7 +69,9 @@ const bitsOf = (n) => {
 const parseHex = (s) => BigInt(s);
 
 console.log(`native version() = ${native.version()}`);
-assert.match(native.version(), /^\d+\.\d+\.\d+/);
+const version = readFileSync(path.join(ROOT, 'Cargo.toml'), 'utf8')
+  .match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+assert.equal(native.version(), version, 'Rebuild ansatz-node or set ANSATZ_LIB_DIR to the current build');
 
 const cases = readdirSync(PARITY_DIR)
   .filter((f) => f.endsWith('.model.json'))

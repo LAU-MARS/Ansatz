@@ -1,0 +1,72 @@
+{
+  "shafts": [
+    {
+      "body": 1,
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "body": 2,
+      "center": [
+        30,
+        0
+      ]
+    },
+    {
+      "body": 3,
+      "center": [
+        66,
+        0
+      ]
+    }
+  ],
+  "stages": [
+    {
+      "pinion": {
+        "teeth": 20,
+        "module": 1,
+        "pressure_angle": 0.3490658503988659,
+        "thinning": 0.07
+      },
+      "wheel": {
+        "teeth": 40,
+        "module": 1,
+        "pressure_angle": 0.3490658503988659,
+        "thinning": 0.07
+      },
+      "z": 0,
+      "width": 5
+    },
+    {
+      "pinion": {
+        "teeth": 18,
+        "module": 1,
+        "pressure_angle": 0.3490658503988659,
+        "thinning": 0.07
+      },
+      "wheel": {
+        "teeth": 54,
+        "module": 1,
+        "pressure_angle": 0.3490658503988659,
+        "thinning": 0.07
+      },
+      "z": 8,
+      "width": 5
+    }
+  ],
+  "initial": 0,
+  "load": {
+    "type": "cam",
+    "cam": {
+      "radius": 14,
+      "eccentricity": 5,
+      "roller_radius": 3,
+      "offset": 0
+    },
+    "return_mode": "preloaded",
+    "z": 16,
+    "width": 5
+  }
+}

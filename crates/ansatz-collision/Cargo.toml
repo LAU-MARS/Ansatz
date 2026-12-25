@@ -7,9 +7,14 @@ license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 
+[features]
+schema = ["dep:schemars"]
+
 [dependencies]
 ansatz-core = { workspace = true, features = ["serde"] }
+libm = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
+schemars = { workspace = true, optional = true }
 # Scalar shape casts use no maps. Enable deterministic math directly because
 # Parry 0.22's enhanced-determinism also enables indexmap/std.
 nalgebra = { workspace = true, features = ["libm-force"] }

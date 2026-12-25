@@ -42,7 +42,7 @@ const env = solve(model)
 const s = solveJson(JSON.stringify(model))
 
 // 3) solver version
-version() // '0.5.0'
+version() // '0.6.0'
 ```
 
 Envelope: `{ok:true, result: SolveReport} | {ok:false, error:{kind, message}}`.
@@ -55,7 +55,7 @@ only tool errors (bad JSON, unknown entity, unsupported constraint) are
 Model types (`AnsatzModel`, `SolveReport`, `Diagnostics`, `Suggestion`, ...)
 are included at `ansatz-wasm/types/ansatz.d.ts`.
 
-## Interactive assemblies in 0.5.0
+## Interactive assemblies in 0.6.0
 
 Use `AssemblySession` for incremental edits or `MotionSession` to track
 continuous motion with joint limits. A helical joint has one degree of
@@ -88,7 +88,7 @@ try {
 
 If a limit stops motion, `result.reached` is false and `result.report`
 contains the last accepted pose. See the
-[assembly examples](https://github.com/LAU-MARS/Ansatz/tree/v0.5.0/scripts/fusion360)
+[assembly examples](https://github.com/LAU-MARS/Ansatz/tree/v0.6.0/scripts/fusion360)
 for branch selection and an interactive C-clamp.
 
 ### Guarded helical motion
@@ -104,6 +104,56 @@ On interception, `result.motion.stopped` is `"collision"` and
 `result.contact` gives both IDs, a world-space point and normal, and
 `toi` as a fraction of the limit-clipped travel. A separating drive is
 allowed. Insert the workpiece with the clamp open to avoid initial overlap.
+
+### Contact-driven slides
+
+Use `ContactSession` to push passive slides with one grounded prismatic joint.
+Supply one solid box per moving body, in body coordinates. Fixed bodies need
+a box only when they should participate in contact. Reversing the driver
+leaves a released follower in place. This model omits gravity, inertia and
+friction.
+
+```js
+const { ContactSession } = require('ansatz-wasm')
+const session = new ContactSession({ assembly: trackingInput, driver: 10, boxes })
+try {
+  for (const target of [10, 0]) {
+    const response = session.drive(target)
+    if (!response.ok) throw Error(response.error.message)
+    const { report, reached, applied, stopped, blocking_pair } = response.result
+    render(report.entities)
+    if (!reached) console.log(applied, stopped, blocking_pair)
+  }
+} finally {
+  session.free()
+}
+```
+
+### Rotary contact
+
+`RotarySession` accepts a serial chain of parallel shafts and external involute
+spur gears. The last shaft may drive an eccentric cam or a ratchet. Use
+`geometry()` once for the local profiles. Send absolute input angles in
+radians to `drive()` and use the unwrapped angles in `poses`. The contact
+model accounts for clearance and follower travel without integrating forces.
+
+```js
+const { RotarySession } = require('ansatz-wasm')
+const session = new RotarySession({
+  shafts: [{ body: 1, center: [0, 0] }], stages: [],
+  load: {
+    type: 'cam', z: 0, width: 6, return_mode: 'preloaded', max_lift: 6,
+    cam: { radius: 14, eccentricity: 5, roller_radius: 3, offset: 0 }
+  }
+})
+try {
+  const result = session.drive(2 * Math.PI)
+  if (!result.ok) throw Error(result.error.message)
+  console.log(result.result.stopped, result.result.poses[1].lift)
+} finally {
+  session.free()
+}
+```
 
 ### Assembly mesh collision
 
@@ -133,6 +183,13 @@ Only supplied surfaces are tested. Initial solid containment, contact forces
 and arbitrary paths between solved poses are outside this check. See
 `MeshGuard`, `MeshContact` and `MeshEnvelope` in `types/ansatz.d.ts`.
 
+### Assembly planning and playback
+
+Use `plan(input)` for axial removal planning and `sequence(input)` to execute
+drives, release constraints and move detached parts. Check
+`response.ok` and `response.result.complete` before replaying the accepted
+segments in reverse. See the [planning and playback contracts](https://github.com/LAU-MARS/Ansatz/blob/v0.6.0/docs/adr/0015-disassembly-planning-and-playback.md).
+
 ## Supported geometry
 
 3D assembly constraints are implemented and solvable: `mate` (planar contact),
@@ -148,7 +205,7 @@ with analytic SO(3) Jacobians and full diagnostics (DOF / conflict and
 redundancy groups / residuals / suggestions). General 2D sketch
 constraints (coincident/parallel/tangent...) are not yet implemented and
 return a precise `unsupported_constraint` tool error. The JSON contract is
-versioned in [`schema/`](https://github.com/LAU-MARS/Ansatz/tree/v0.5.0/schema).
+versioned in [`schema/`](https://github.com/LAU-MARS/Ansatz/tree/v0.6.0/schema).
 
 Example — fully constrain a body onto a base (converges, 0 DOF remaining):
 

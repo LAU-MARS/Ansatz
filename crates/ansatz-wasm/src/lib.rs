@@ -152,6 +152,84 @@ impl AssemblySession {
     }
 }
 
+/// Unilateral contact motion. A blocked drive returns an ok envelope with
+/// reached=false and can be followed by a reversal. Call free() when done.
+#[wasm_bindgen]
+pub struct ContactSession {
+    session: ansatz_motion::contact::ContactSession,
+}
+
+// Direct struct decoding in serde-wasm-bindgen only visits declared keys.
+// Untagged decoding buffers all keys (including nested ones) and preserves
+// nonfinite JS numbers so optional limits cannot silently turn into null.
+fn contact_input<T: serde::de::DeserializeOwned>(
+    request: &JsValue,
+) -> Result<T, serde_wasm_bindgen::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Input<T> {
+        Valid(T),
+        // Recover the field-specific serde error for malformed requests.
+        Invalid(serde_json::Value),
+    }
+    match from_value(request.clone())? {
+        Input::Valid(input) => Ok(input),
+        Input::Invalid(value) => {
+            serde_json::from_value(value).map_err(serde_wasm_bindgen::Error::new)
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl ContactSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(request: &JsValue) -> Result<ContactSession, JsValue> {
+        let input = contact_input(request)
+            .map_err(|e| envelope_to_js(&Envelope::error("invalid_json", &e.to_string())))?;
+        let session = ansatz_motion::contact::ContactSession::compile(input)
+            .map_err(|e| envelope_to_js(&Envelope::from_solve_error(&e)))?;
+        Ok(Self { session })
+    }
+
+    pub fn snapshot(&self) -> JsValue {
+        envelope_to_js(&ReportEnvelope::ok(self.session.snapshot()))
+    }
+
+    pub fn drive(&mut self, target: f64) -> JsValue {
+        result_to_js(self.session.drive(target))
+    }
+}
+
+/// Parallel-axis contact train. The driver uses absolute unwrapped radians.
+#[wasm_bindgen]
+pub struct RotarySession {
+    session: ansatz_motion::rotary::RotarySession,
+}
+
+#[wasm_bindgen]
+impl RotarySession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(request: &JsValue) -> Result<RotarySession, JsValue> {
+        let input = contact_input(request)
+            .map_err(|e| envelope_to_js(&Envelope::error("invalid_json", &e.to_string())))?;
+        let session = ansatz_motion::rotary::RotarySession::compile(input)
+            .map_err(|e| envelope_to_js(&Envelope::from_solve_error(&e)))?;
+        Ok(Self { session })
+    }
+
+    pub fn geometry(&self) -> JsValue {
+        result_to_js(self.session.geometry())
+    }
+
+    pub fn snapshot(&self) -> JsValue {
+        envelope_to_js(&ReportEnvelope::ok(self.session.snapshot()))
+    }
+
+    pub fn drive(&mut self, target: f64) -> JsValue {
+        result_to_js(self.session.drive(target))
+    }
+}
+
 /// A continuously guarded assembly. Meshes are decoded and indexed only once.
 #[wasm_bindgen]
 pub struct MeshMotionSession {

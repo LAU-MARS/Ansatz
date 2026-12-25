@@ -391,6 +391,99 @@ export type MeshEnvelope = ReportEnvelope<{
 }>;
 export type TrackedPathEnvelope = ReportEnvelope<TrackedPath>;
 
+/** ContactSession drives one grounded prismatic joint. Boxes are body-local. */
+export interface ContactInput {
+  assembly: TrackingInput;
+  driver: number;
+  boxes: {
+    entity: EntityId;
+    center: [number, number, number];
+    half_extents: [number, number, number];
+  }[];
+  exclude?: [EntityId, EntityId][];
+}
+export interface ContactReport {
+  report: IncrementalReport;
+  requested: number;
+  applied: number;
+  reached: boolean;
+  stopped: 'blocked' | 'joint_limit' | 'budget' | 'not_converged' | null;
+  blocking_joint: number | null;
+  blocking_pair: [EntityId, EntityId] | null;
+  contacts: {
+    pair: [EntityId, EntityId];
+    point: [number, number, number];
+    normal: [number, number, number];
+    gap: number;
+  }[];
+  followers: { joint_id: number; before: number; after: number }[];
+  events: { pair: [EntityId, EntityId]; at: number; kind: 'engage' | 'release' }[];
+  steps: number;
+}
+export type ContactEnvelope = ReportEnvelope<ContactReport>;
+
+/** Angles are unwrapped radians. All lengths share the gear module's unit. */
+export interface SpurGear {
+  teeth: number;
+  module: number;
+  pressure_angle: number;
+  thinning: number;
+}
+export type RotaryLoad =
+  | { type: 'cam'; z: number; width: number;
+      cam: { radius: number; eccentricity: number; roller_radius: number; offset: number };
+      return_mode: 'preloaded' | 'free'; max_lift?: number | null }
+  | { type: 'ratchet'; z: number; width: number;
+      ratchet: { teeth: number; root_radius: number; tip_radius: number } };
+export interface RotaryInput {
+  shafts: { body: EntityId; center: [number, number] }[];
+  stages: { pinion: SpurGear; wheel: SpurGear; z: number; width: number }[];
+  initial?: number;
+  load?: RotaryLoad | null;
+}
+export interface RotaryGeometry {
+  parts: {
+    id: number;
+    body: EntityId;
+    kind: 'gear' | 'cam' | 'roller' | 'ratchet' | 'pawl';
+    z: number;
+    width: number;
+    outline: [number, number][];
+    pitch_radius: number | null;
+    teeth: number | null;
+  }[];
+  meshes: {
+    pair: [number, number];
+    contact_ratio: number;
+    backlash: number;
+    working_pressure_angle: number;
+  }[];
+}
+export interface RotaryReport {
+  requested: number;
+  applied: number;
+  reached: boolean;
+  stopped: 'locked' | 'joint_limit' | 'budget' | null;
+  blocking_pair: [number, number] | null;
+  poses: { body: EntityId; center: [number, number]; angle: number; lift: number | null }[];
+  contacts: {
+    pair: [number, number];
+    point: [number, number, number];
+    normal: [number, number];
+    gap: number;
+    teeth: [number, number] | null;
+    kind: 'flank' | 'cam' | 'ramp' | 'lock';
+  }[];
+  events: {
+    kind: 'engage' | 'release' | 'drop' | 'lock' | 'limit';
+    pair: [number, number];
+    at: number;
+  }[];
+  report: IncrementalReport;
+}
+export type RotaryEnvelope = ReportEnvelope<RotaryReport>;
+export type RotaryGeometryEnvelope = ReportEnvelope<RotaryGeometry>;
+
 /** plan() 按初始装配的世界坐标轴逐件拆出，完成一步后移除该零件。 */
 export type PlanAxis = [1 | -1, 0, 0] | [0, 1 | -1, 0] | [0, 0, 1 | -1];
 export interface PlanDirection {

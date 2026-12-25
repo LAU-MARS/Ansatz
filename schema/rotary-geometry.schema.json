@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RotaryGeometry",
+  "type": "object",
+  "properties": {
+    "meshes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MeshInfo"
+      }
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Part"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "parts",
+    "meshes"
+  ],
+  "$defs": {
+    "MeshInfo": {
+      "type": "object",
+      "properties": {
+        "backlash": {
+          "description": "Normal clearance at the working pressure angle, in length units.",
+          "type": "number",
+          "format": "double"
+        },
+        "contact_ratio": {
+          "type": "number",
+          "format": "double"
+        },
+        "pair": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "working_pressure_angle": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pair",
+        "contact_ratio",
+        "backlash",
+        "working_pressure_angle"
+      ]
+    },
+    "Part": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "$ref": "#/$defs/PartKind"
+        },
+        "outline": {
+          "description": "Counterclockwise in the local XY plane. For rendering only.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        },
+        "pitch_radius": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "teeth": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        },
+        "z": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "body",
+        "kind",
+        "z",
+        "width",
+        "outline"
+      ]
+    },
+    "PartKind": {
+      "type": "string",
+      "enum": [
+        "gear",
+        "cam",
+        "roller",
+        "ratchet",
+        "pawl"
+      ]
+    }
+  }
+}

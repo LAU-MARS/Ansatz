@@ -1,6 +1,6 @@
 # Ansatz 架构
 
-本文描述 **0.5.0** 的求解架构、装配运动与增量求解，以及开发版新增的装拆规划与回放。产品入口见 [README](../README.md)，决策依据见 [ADR 索引](adr/README.md)，阶段目标与验收条件见 [演进路线图](roadmap.md)。
+本文描述 **0.6.0** 的求解架构、装配运动与增量求解，以及装拆规划、碰撞截停与接触驱动。产品入口见 [README](../README.md)，决策依据见 [ADR 索引](adr/README.md)，阶段目标与验收条件见 [演进路线图](roadmap.md)。
 
 ## 1. 系统边界与依赖
 
@@ -21,8 +21,8 @@ flowchart TB
         NAPI[ansatz-node<br/>napi-rs 与 JS 转换]
         CLI[ansatz-cli<br/>stdin / stdout / stderr / exit]
         Planner[ansatz-planner<br/>拆卸顺序与阻挡诊断]
-        Motion[ansatz-motion<br/>动作执行与轨迹记录]
-        Collision[ansatz-collision<br/>网格扫掠与截停]
+        Motion[ansatz-motion<br/>接触驱动与装拆轨迹]
+        Collision[ansatz-collision<br/>几何扫掠、见证点与截停]
         Parry[Parry f64<br/>三角网格 BVH 与几何查询]
         Core[ansatz-core<br/>验证、求解、诊断]
         Types[model / report<br/>共享数据契约]
@@ -53,6 +53,7 @@ flowchart TB
     Collision -->|候选位姿提交前检查| Core
     Collision --> Parry
     Planner -->|共享错误类型| Core
+    Motion -->|查询接触区间、齿面与法向| Collision
     Motion -->|连续关节驱动| Core
     Core --> Types
     Core --> Math
@@ -79,8 +80,8 @@ flowchart TB
 | `ansatz-core::so3` | Rodrigues 旋转、局部旋转增量复合、确定性三维运算 | [so3.rs](../crates/ansatz-core/src/so3.rs)、[regression_test.rs](../crates/ansatz-core/tests/regression_test.rs) |
 | `ansatz-core::linalg` | 平移/旋转列三元组均衡、有界 SVD、阻尼伪逆、秩与条件估计 | [linalg.rs](../crates/ansatz-core/src/linalg.rs)，包括模块内预算和有限数测试 |
 | `ansatz-planner` | 轴向拆出顺序、先拆条件和各方向阻挡件 | [实现](../crates/ansatz-planner/src/lib.rs)、[规划测试](../crates/ansatz-planner/tests/planner.rs) |
-| `ansatz-motion` | 刚体装拆动作、释放约束与可逆轨迹 | [实现](../crates/ansatz-motion/src/lib.rs)、[样例复核](../scripts/grabcad/verify.py) |
-| `ansatz-collision` | 圆柱压头与工件、装配级三角网格运动截停 | [实现](../crates/ansatz-collision/src/mesh.rs)、[解析反例](../crates/ansatz-collision/tests/mesh.rs)、[Fusion 实验](../scripts/fusion360/mesh_lab.md) |
+| `ansatz-motion` | 单边接触传动、刚体装拆动作、释放约束与可逆轨迹 | [接触会话](../crates/ansatz-motion/src/contact.rs)、[装拆](../crates/ansatz-motion/src/lib.rs)、[样例复核](../scripts/grabcad/verify.py) |
+| `ansatz-collision` | 有向盒连续接触、圆柱压头与工件、装配级三角网格运动截停 | [盒体扫掠](../crates/ansatz-collision/src/linear.rs)、[网格](../crates/ansatz-collision/src/mesh.rs)、[Fusion 实验](../scripts/fusion360/mesh_lab.md) |
 | `ansatz-ffi` | C ABI、UTF-8 JSON、错误信封及返回字符串回收 | [lib.rs](../crates/ansatz-ffi/src/lib.rs)、[ansatz.h](../crates/ansatz-ffi/include/ansatz.h)、[ffi_smoke.py](../crates/ansatz-ffi/smoke/ffi_smoke.py) |
 | `ansatz-wasm` | JS 对象/字符串转换、单线程 WASM、npm 包 | [lib.rs](../crates/ansatz-wasm/src/lib.rs)、[类型声明](../crates/ansatz-wasm/types/ansatz.d.ts)、[node smoke](../crates/ansatz-wasm/smoke/node.mjs) |
 | `ansatz-node` | napi-rs 原生 JS 对象/字符串 API | [lib.rs](../crates/ansatz-node/src/lib.rs)、[native smoke](../crates/ansatz-node/smoke/native.mjs) |
@@ -123,7 +124,7 @@ CLI 的 `solve` 命令直接输出报告。自动化消费者必须同时读取�
 
 这里的工具错误负载由共享 `ErrorPayload` 描述，CLI 自身还可能产生 `io_error`、`serialization`。C ABI 的 solve/free 边界拦截 Rust unwind；宿主仍须遵守有效指针与字符串所有权契约。
 
-开发版的 `plan` 和 `sequence` 在 CLI 中用退出码 `0` 和 `1` 分别表示完成和受阻，均向 stdout 写报告。工具错误仍为 `2`。WASM 对受阻请求返回 `ok:true` 和 `result.complete=false`。Node 原生壳及 C ABI 暂未提供这两个入口。
+ `plan` 和 `sequence` 在 CLI 中用退出码 `0` 和 `1` 分别表示完成和受阻，均向 stdout 写报告。工具错误仍为 `2`。WASM 对受阻请求返回 `ok:true` 和 `result.complete=false`。Node 原生壳及 C ABI 暂未提供这两个入口。
 
 ## 3. 一次 solve 的内部流程
 
@@ -354,7 +355,7 @@ flowchart LR
 图中临时约束只影响选解。原模型的自由度、计入等值限位的自由度和停步处局部秩分别报告。
 详见 [ADR 0013](adr/0013-loop-reliability.md)。
 
-### 装拆规划与回放（开发版）
+### 装拆规划与回放
 
 ```mermaid
 flowchart LR
@@ -393,6 +394,42 @@ flowchart LR
 ```
 
 同组刚接件和显式排除对不参与截停。普通驱动和装拆轨迹继续使用原有语义。几何假设、停止原因与限制见 [ADR 0016](adr/0016-mesh-motion-guard.md)。
+
+### 接触驱动运动
+
+`ansatz-motion::contact::ContactSession` 接收一个主动移动副和多个被动移动副。每个移动件只有一条固定导轨，方向可以不同。接触会临时限制运动方向，分离后从动件保持当前位置。
+
+```mermaid
+flowchart TD
+    A[宿主请求绝对位置] --> B[Motion 根据当前接触和导轨求位移比例]
+    B -->|挡块或行程限制| F[返回最后安全位姿与受阻证据]
+    B --> C[Collision 扫掠有向盒，找首次接触或离开边界]
+    C --> D[Motion 推进到最近事件、限位或目标]
+    D --> E[Core 复核关节和位姿，Collision 复核间隙]
+    E -->|通过| G[记录接触变化并更新候选状态]
+    E -->|模型或几何错误| H[放弃本次请求，保留请求前状态]
+    G -->|仍有行程| B
+    G -->|已到达| I[提交结果]
+```
+
+报告中的 `report.dof_remaining` 仅描述双边约束。宿主用 `reached` 判断请求是否完成，用 `contacts` 显示当前接触，用 `events` 复查途中接触与分离。接口、限制和复现步骤见 [ADR 0017](adr/0017-contact-driven-slides.md)。
+
+### 旋转接触与串行传动
+
+[`RotarySession`](../crates/ansatz-motion/src/rotary.rs) 接收平行固定轴、齿轮级与可选的末端机构。每级由[渐开线几何](../crates/ansatz-collision/src/involute.rs)计算从动角区间。末端的[凸轮与棘轮轮廓](../crates/ansatz-collision/src/profile.rs)确定可达行程和最早受阻位置。
+
+```mermaid
+flowchart LR
+    A[主动轴绝对角] --> B[逐级消除齿隙并求末轴转角]
+    B --> C{中途限位或止逆}
+    C -->|是| D[沿啮合面反推输入界限]
+    D --> E[在截停位置重算各级]
+    C -->|否| F[核对齿面、轮廓与关节]
+    E --> F
+    F --> G[提交连续角、升程、接触点和事件]
+```
+
+前端用 `geometry()` 生成三维实体，用 `drive()` 返回的位姿更新场景。模型和边界见 [ADR 0018](adr/0018-rotary-contact.md)。
 
 ## 7. 已知缺口与未来职责
 

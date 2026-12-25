@@ -16,12 +16,16 @@
 | 如何查看六阶段三维交互、批测结果与失败反例 | [Fusion 360 与空间闭环实验室](../scripts/fusion360/README.md) |
 | 如何选择装配分支、保持连续运动并阻止跨越不可达区 | [空间闭环的分支选择与追踪](adr/0011-spatial-assembly-branches.md) |
 | 如何规划拆卸、释放约束并逆序回装 | [装拆语义](adr/0015-disassembly-planning-and-playback.md) / [GrabCAD 双轴转台实验](../scripts/grabcad/README.md) |
+| 如何让零件通过接触推动其他零件 | [接触求解与边界](adr/0017-contact-driven-slides.md) / [三维接触实验室](../scripts/contact_lab/README.md) |
+| 如何验证齿面、凸轮顶升、棘轮止逆和多级减速 | [旋转接触](adr/0018-rotary-contact.md) / [四套交互机构](../scripts/rotary_lab/README.md) |
 | 输入输出字段和允许的数据形状 | [模型 Schema](../schema/model.schema.json) / [报告 Schema](../schema/solve-report.schema.json) |
 
 ## 文档基线与状态
 
-当前产品版本为 Ansatz `0.5.0`，独立评测工具 evolve 保持 `0.2.0`。
-本版包含 2026-12-15 引入的装配会话与连续运动，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)、[ADR 0010](adr/0010-tracked-assembly-motion.md) 和 [ADR 0011](adr/0011-spatial-assembly-branches.md)。
+当前产品版本为 Ansatz `0.6.0`，独立评测工具 evolve 保持 `0.2.0`。
+0.6.0 新增装拆规划、碰撞截停和接触驱动，详见 [ADR 0015 至 0018](adr/README.md)。
+
+2026-12-15 引入了装配会话与连续运动，见 [ADR 0009](adr/0009-assembly-motion-and-sessions.md)、[ADR 0010](adr/0010-tracked-assembly-motion.md) 和 [ADR 0011](adr/0011-spatial-assembly-branches.md)。
 2026-12-16 补充了[逐坐标驱动](adr/0012-assembly-coordinate-drives.md)、[闭环回程与限位](adr/0013-loop-reliability.md)、[冻结全卷回归](../scripts/fusion360/reliability/README.md)和[三维回放](../scripts/fusion360/reliability_lab.md)。
 
 2026-12-17 新增[螺旋副](adr/0014-helical-joint.md)和[可拖动横销的夹具实验](../scripts/fusion360/helical_lab.md)。
@@ -33,7 +37,10 @@
 | 回归与裁判 | 数值反例、位级 parity、完整报告检查及独立几何可行性检查 |
 | 演进实验区 | Stage A：评测当前二进制、归档基线、扫描并列出提案 |
 | 装配运动与增量求解 | 子步主被动限位、跨圈传动、平面四杆、球面四杆与 RSSR 分支追踪、显式刚接和分量缓存已接入 Rust、CLI 和 WASM |
-| 装拆动画（开发版） | `plan` 规划单件轴向拆出，`sequence` 执行驱动、约束释放和自由平移。支持 Rust、CLI 和 WASM |
+| 装拆动画 | `plan` 规划单件轴向拆出，`sequence` 执行驱动、约束释放和自由平移。支持 Rust、CLI 和 WASM |
+| 接触驱动 | `contact` 根据有向盒的连续扫掠结果推动移动副，报告受阻、限位和分离。支持 Rust、CLI 和 WASM |
+| 旋转接触 | `rotary` 跨圈驱动固定轴外啮合直齿轮、偏心凸轮和棘轮，报告齿侧间隙、接触点和末端限位 |
+| 碰撞截停 | `MeshMotionSession` 检查给定三角表面，返回受阻前的可达位姿和接触零件对 |
 | 一般 2D、通用拖拽、稀疏后端、自动提案应用和在线 CAD 适配 | 计划，详见 roadmap |
 
 “已采纳”描述决策状态；具体能力是否已实现，应查看 ADR 的实施状态和

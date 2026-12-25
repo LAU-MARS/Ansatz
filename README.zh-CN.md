@@ -40,13 +40,26 @@ distance（**锚点**距离）、angle（方向夹角）、fixed（固定）。
   `θ_b = ratio · θ_a`（齿轮/带轮，外啮合为负速比），差值按 `2π` 折回；
   单次 `solve` 保留主值语义。
 
-### 装拆动画预览
+### 0.6.0 的接触驱动运动
+
+[三维接触实验室](scripts/contact_lab/README.md)演示单滑块推送、双滑块传动和斜面顶升。
+只给一个移动副输入位移，接触后从动件沿各自导轨移动，碰到挡块后整链停止，主动件回退时从动件留在原位。
+Rust 和 WASM 提供 `ContactSession`，CLI 提供 `contact`。
+[直线接触](docs/adr/0017-contact-driven-slides.md)支持固定导轨和长方体。
+
+[旋转接触实验室](scripts/rotary_lab/README.md)演示偏心凸轮顶杆、渐开线直齿轮、棘轮止逆和带输出凸轮的两级减速器。
+`RotarySession`（CLI `rotary`）按齿面几何处理侧隙、换向和末端限位，返回齿号、接触点和法向。
+[旋转接触](docs/adr/0018-rotary-contact.md)支持串联的平行固定轴。两种会话均不计算摩擦、重力或惯性。
+
+### 0.6.0 的装拆动画
 
 [GrabCAD 双轴转台实验室](scripts/grabcad/README.md)可离线回放左右两个轴承座的拆卸和回装。
 `ansatz-planner` 规划轴向拆出顺序并报告阻挡件，`ansatz-motion` 记录关节驱动、约束释放与脱离后的平移。
-开发版 CLI 与 WASM 提供 `plan` 和 `sequence`。样例使用显式关节假设与轴向网格采样，回装沿原轨迹逆序播放，未验证全程无碰撞。
+CLI 与 WASM 提供 `plan` 和 `sequence`。样例使用显式关节假设与轴向网格采样，回装沿原轨迹逆序播放，未验证全程无碰撞。
 
-### 0.5.0 的三维装配交互
+### 三维装配交互
+
+[20 个可求解的 CAD 装配体](scripts/assembly_demos/README.md)包含可直接导入 dsh-cad 的 `.dcprt`、STEP、驱动输入和逐帧验证记录，可从 [ModelScope](https://www.modelscope.cn/datasets/hikane6/ansatz-assembly) 按需下载。
 
 [螺旋副](docs/adr/0014-helical-joint.md) 使用有符号导程 `lead`（模型长度/圈）联动连续转角与轴向进给。
 在 `track` 或 `incremental` 中，`--drive 1.rotation=6.283185307179586` 从零位转动一圈，
@@ -126,7 +139,7 @@ ansatz/
 ├── crates/
 │   ├── ansatz-core/      # 纯算法，no_std 友好，不依赖任何宿主相关 crate
 │   ├── ansatz-planner/   # 轴向拆出顺序与阻挡诊断
-│   ├── ansatz-motion/    # 关节驱动、释放与可逆装拆轨迹
+│   ├── ansatz-motion/    # 接触驱动、关节释放与可逆装拆轨迹
 │   ├── ansatz-ffi/       # C ABI（cdylib + staticlib），cbindgen 生成 include/ansatz.h
 │   ├── ansatz-wasm/      # wasm-bindgen，产出带 .d.ts 的 npm 包；smoke/ 含 Node 脚本与单文件 HTML
 │   ├── ansatz-node/      # napi-rs，Node 原生路径
@@ -195,7 +208,7 @@ const { solve, solveJson, version } = require('ansatz-wasm')
 const env = solve(model)   // { ok, result | error }，永不 throw
 ```
 
-包内含手写模型类型 `types/ansatz.d.ts`（`AnsatzModel` / `SolveReport` / `Diagnostics` 等，与 schema 契约一一对应）。发布流程：推送 `v*` 标签触发 [npm-publish.yml](.github/workflows/npm-publish.yml)——CI 构建并整理包（`scripts/npm-prepare.mjs`，tag 必须与版本号一致），**wasm 位级一致性冒烟通过后才发布**；本地预演用 `node scripts/npm-prepare.mjs && npm pack`。
+包内含手写模型类型 `types/ansatz.d.ts`（`AnsatzModel` / `SolveReport` / `Diagnostics` 等，与 schema 契约一一对应）。发布流程：推送 `v*` 标签触发 [npm-publish.yml](.github/workflows/npm-publish.yml)——CI 构建并整理包（`scripts/npm-prepare.mjs`，tag 必须与版本号一致），**wasm 位级一致性冒烟通过后才发布**。如版本已存在，CI 会直接安装并验证公开包。本地预演用 `node scripts/npm-prepare.mjs && npm pack ./crates/ansatz-wasm/pkg-node`。
 
 ## 各壳 API
 

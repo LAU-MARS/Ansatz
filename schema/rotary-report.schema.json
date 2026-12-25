@@ -1,0 +1,682 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RotaryReport",
+  "type": "object",
+  "properties": {
+    "applied": {
+      "type": "number",
+      "format": "double"
+    },
+    "blocking_pair": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "contacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RotaryContact"
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RotaryEvent"
+      }
+    },
+    "poses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RotaryPose"
+      }
+    },
+    "reached": {
+      "type": "boolean"
+    },
+    "report": {
+      "description": "Core verification of the grounded joints. Contacts are unilateral.",
+      "$ref": "#/$defs/IncrementalReport"
+    },
+    "requested": {
+      "type": "number",
+      "format": "double"
+    },
+    "stopped": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RotaryStop"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "requested",
+    "applied",
+    "reached",
+    "poses",
+    "contacts",
+    "events",
+    "report"
+  ],
+  "$defs": {
+    "Change": {
+      "type": "string",
+      "enum": [
+        "engage",
+        "release",
+        "drop",
+        "lock",
+        "limit"
+      ]
+    },
+    "Coordinate": {
+      "type": "string",
+      "enum": [
+        "rotation",
+        "slide",
+        "u",
+        "v",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    "CoordinateState": {
+      "type": "object",
+      "properties": {
+        "coordinate": {
+          "$ref": "#/$defs/Coordinate"
+        },
+        "joint_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "target": {
+          "type": "number",
+          "format": "double"
+        },
+        "value": {
+          "description": "Measured pose. A screw's winding comes from the axial displacement.\nOther angular coordinates are lifted near the requested turn.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "joint_id",
+        "coordinate",
+        "value",
+        "target"
+      ]
+    },
+    "Entity": {
+      "description": "模型中的一个实体：稳定 id + 几何数据。",
+      "type": "object",
+      "properties": {
+        "geometry": {
+          "$ref": "#/$defs/Geometry"
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "geometry"
+      ]
+    },
+    "Geometry": {
+      "description": "几何实体。每个变体自带全部几何参数（不做参数共享/引用式建模）。",
+      "oneOf": [
+        {
+          "description": "平面上的点（2 DOF）。",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "point2"
+            },
+            "x": {
+              "type": "number",
+              "format": "double"
+            },
+            "y": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "description": "线段，由两端点表示（4 DOF）。",
+          "type": "object",
+          "properties": {
+            "end": {
+              "$ref": "#/$defs/Point2"
+            },
+            "start": {
+              "$ref": "#/$defs/Point2"
+            },
+            "type": {
+              "type": "string",
+              "const": "line2"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "start",
+            "end"
+          ]
+        },
+        {
+          "description": "圆（3 DOF：圆心 2 + 半径 1）。",
+          "type": "object",
+          "properties": {
+            "center": {
+              "$ref": "#/$defs/Point2"
+            },
+            "radius": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "circle2"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "center",
+            "radius"
+          ]
+        },
+        {
+          "description": "圆弧（5 DOF：圆 3 + 起止角 2），角度为弧度。",
+          "type": "object",
+          "properties": {
+            "center": {
+              "$ref": "#/$defs/Point2"
+            },
+            "end_angle": {
+              "type": "number",
+              "format": "double"
+            },
+            "radius": {
+              "type": "number",
+              "format": "double"
+            },
+            "start_angle": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "arc2"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "center",
+            "radius",
+            "start_angle",
+            "end_angle"
+          ]
+        },
+        {
+          "description": "3D 刚体（6 DOF），位姿用 [`Pose3`]（平移 + 指数映射旋转）。",
+          "type": "object",
+          "properties": {
+            "pose": {
+              "$ref": "#/$defs/Pose3"
+            },
+            "type": {
+              "type": "string",
+              "const": "rigid3"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "pose"
+          ]
+        }
+      ]
+    },
+    "IncrementalReport": {
+      "type": "object",
+      "properties": {
+        "coordinates": {
+          "description": "Actuated coordinates of multi-DOF joints, measured from solved poses.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CoordinateState"
+          }
+        },
+        "dof_remaining": {
+          "description": "Sum of free DOF in the reduced components and any floating groups.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "dof_with_locks": {
+          "description": "Local DOF after additionally enforcing zero-width travel intervals.\nOne-sided stops are inequalities and do not count as bilateral locks.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "entities": {
+          "description": "Welded groups expanded to the original entity IDs and input order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Entity"
+          }
+        },
+        "joints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JointState"
+          }
+        },
+        "max_residual": {
+          "description": "Maximum absolute residual on the reduced model and invariant constraints.",
+          "type": "number",
+          "format": "double"
+        },
+        "outcome": {
+          "$ref": "#/$defs/SolveOutcome"
+        },
+        "stats": {
+          "$ref": "#/$defs/IncrementalStats"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "entities",
+        "joints",
+        "dof_remaining",
+        "max_residual",
+        "stats"
+      ]
+    },
+    "IncrementalStats": {
+      "type": "object",
+      "properties": {
+        "affected_components": {
+          "description": "Zero-based indices, in the order of the first free group in each component.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "affected_entities": {
+          "description": "Original body IDs whose free group was evaluated, including weld members.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "components": {
+          "description": "Independent mechanisms, excluding fixed-only and isolated entities.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "iterations": {
+          "description": "Total nonlinear iterations during this call, including tree corrections.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "propagated_joints": {
+          "description": "Tree edges evaluated. Each uses a two-body check with the parent fixed.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "reused_components": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rigid_groups": {
+          "description": "Body count after merging, including singletons and ground.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "solved_components": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tree_components": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rigid_groups",
+        "components",
+        "tree_components",
+        "solved_components",
+        "reused_components",
+        "propagated_joints",
+        "iterations",
+        "affected_components",
+        "affected_entities"
+      ]
+    },
+    "JointState": {
+      "description": "关节变量的当前值（按关节约束逐个报告，机器人学的一等公民）。\n\nrevolute/cylindrical：绕轴转角 θ（弧度，主值 (−π, π]，零位由\n`a_ref`/`b_ref` 定义）；prismatic：沿轴位移 δ（长度）。两者都只依赖\n返回的位姿，`drive` 收敛后该值即驱动目标。helical 的值为由轴向进给\n确定圈数的连续转角（弧度），轴向位移可用 slide 通道读取。",
+      "type": "object",
+      "properties": {
+        "constraint_id": {
+          "description": "对应的关节约束 id。",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "human_message": {
+          "type": "string"
+        },
+        "joint_kind": {
+          "description": "\"revolute\" | \"cylindrical\" | \"prismatic\" | \"helical\"",
+          "type": "string"
+        },
+        "value": {
+          "description": "当前关节变量（弧度或长度），只由返回的位姿决定。",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "constraint_id",
+        "joint_kind",
+        "value",
+        "human_message"
+      ]
+    },
+    "Point2": {
+      "description": "2D 点。",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "Pose3": {
+      "description": "3D 刚体位姿 = 平移 + 旋转（指数映射）。",
+      "type": "object",
+      "properties": {
+        "rotation": {
+          "$ref": "#/$defs/Rotation3"
+        },
+        "translation": {
+          "$ref": "#/$defs/Vec3"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "translation",
+        "rotation"
+      ]
+    },
+    "RotaryContact": {
+      "type": "object",
+      "properties": {
+        "gap": {
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "$ref": "#/$defs/Surface"
+        },
+        "normal": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "pair": {
+          "description": "Part IDs, in power-flow order.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "point": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "teeth": {
+          "description": "Zero-based physical tooth numbers for a gear pair.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pair",
+        "point",
+        "normal",
+        "gap",
+        "kind"
+      ]
+    },
+    "RotaryEvent": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "Driver angle at the event, in radians.",
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "$ref": "#/$defs/Change"
+        },
+        "pair": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "pair",
+        "at"
+      ]
+    },
+    "RotaryPose": {
+      "type": "object",
+      "properties": {
+        "angle": {
+          "description": "Unwrapped rotation about +Z, in radians.",
+          "type": "number",
+          "format": "double"
+        },
+        "body": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "center": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "lift": {
+          "description": "Travel from the bottom of a translating follower's stroke.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "body",
+        "center",
+        "angle"
+      ]
+    },
+    "RotaryStop": {
+      "type": "string",
+      "enum": [
+        "locked",
+        "joint_limit",
+        "budget"
+      ]
+    },
+    "Rotation3": {
+      "description": "3D 旋转的参数化：**指数映射（旋转向量）** `v = θ·û`。\n\nJSON 使用紧凑的三维旋转向量。它是姿态存储格式，并非全局无奇异\n的求解坐标：2π 等位置的全局参数雅可比会退化。\n求解内部采用三维 SO(3) 局部增量并复合旋转，DOF 分析也使用该切空间。\n四元数存储配合三维局部增量同样无需添加单位范数约束。\n\n# 切换抽象点\n\n本类型是旋转参数化的唯一入口：求解器只经由 `Rotation3`（及其未来的\n切空间/雅可比接口）访问旋转，不直接触碰内部表示。若后续需要换成\n四元数 + 流形投影等表示，只需替换本结构体与对应的导数实现，\n数据模型其余部分不动。",
+      "type": "object",
+      "properties": {
+        "vector": {
+          "description": "旋转向量：方向为旋转轴（单位化后），模长为旋转角（弧度）。",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vector"
+      ]
+    },
+    "SolveOutcome": {
+      "description": "求解结局：只回答「返回的位形是否满足全部约束」。这是**求解层**的结果\n（区别于工具层错误 [`crate::SolveError`]）。\n\n欠约束（`diagnostics.dof_remaining > 0`）与冗余\n（`diagnostics.redundant_constraints` 非空）是与结局正交的事实，\n不折叠进本枚举：一个完美满足但仍可拖动的草图就是 `Converged`。",
+      "oneOf": [
+        {
+          "description": "在容差内满足全部约束。",
+          "type": "string",
+          "const": "converged"
+        },
+        {
+          "description": "约束互相冲突：`diagnostics.conflicts` 给出冲突组与修复建议。",
+          "type": "string",
+          "const": "inconsistent"
+        },
+        {
+          "description": "未收敛，且未能证明冲突（迭代上限、退化初值或非线性停滞）。",
+          "type": "string",
+          "const": "not_converged"
+        }
+      ]
+    },
+    "Surface": {
+      "type": "string",
+      "enum": [
+        "flank",
+        "cam",
+        "ramp",
+        "lock"
+      ]
+    },
+    "Vec3": {
+      "description": "3D 向量（平移、方向等）。",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        },
+        "z": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
+    }
+  }
+}

@@ -1,9 +1,14 @@
-//! Assembly and disassembly clips for rigid bodies. Only drives use the solver.
-//! Release changes topology at a frame boundary. Free travel is prescribed.
+//! Rigid assembly motion. See [`contact`] for translating boxes and [`rotary`]
+//! for rotating involute flanks, cams and pawls.
+//! In assembly clips, release changes topology at a frame boundary and free
+//! travel is prescribed.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+pub mod contact;
+pub mod rotary;
 
 use alloc::{collections::BTreeSet, format, string::String, vec, vec::Vec};
 use ansatz_core::{

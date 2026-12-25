@@ -1,0 +1,37 @@
+{
+  "shafts": [
+    {
+      "body": 1,
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "body": 2,
+      "center": [
+        45,
+        0
+      ]
+    }
+  ],
+  "stages": [
+    {
+      "pinion": {
+        "teeth": 20,
+        "module": 1.5,
+        "pressure_angle": 0.3490658503988659,
+        "thinning": 0.07
+      },
+      "wheel": {
+        "teeth": 40,
+        "module": 1.5,
+        "pressure_angle": 0.3490658503988659,
+        "thinning": 0.07
+      },
+      "z": 0,
+      "width": 5
+    }
+  ],
+  "initial": 0
+}

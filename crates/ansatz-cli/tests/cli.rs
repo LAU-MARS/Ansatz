@@ -76,6 +76,112 @@ fn motion_and_incremental_exit_contracts() {
     );
 }
 
+const PUSH: &str = include_str!("../../../scripts/contact_lab/push.json");
+
+#[test]
+fn rotary_geometry_and_lock_are_available_to_cli_hosts() {
+    use ansatz_motion::rotary::{RotaryGeometry, RotaryReport, RotaryStop};
+    let input = include_str!("../../../scripts/rotary_lab/ratchet.json");
+    let (code, out, err) = run_command(&["rotary", "--geometry"], input);
+    assert_eq!(code, 0, "{err}");
+    let geometry: RotaryGeometry = serde_json::from_str(&out).unwrap();
+    assert_eq!(geometry.parts[0].teeth, Some(12));
+    assert_eq!(geometry.parts[1].body, 2);
+    let (code, out, err) = run_command(
+        &[
+            "rotary", "--target", "1.3", "--target", "-10", "--target", "2",
+        ],
+        input,
+    );
+    assert_eq!(code, 1, "{err}");
+    let reports: Vec<RotaryReport> = out
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(reports.len(), 3);
+    assert_eq!(reports[0].events.len(), 2);
+    assert_eq!(reports[1].stopped, Some(RotaryStop::Locked));
+    assert!((reports[1].applied - core::f64::consts::PI / 3.).abs() < 1e-10);
+    assert!(reports[2].reached);
+    let (code, out, err) = run_command(&["rotary", "--target", "NaN"], input);
+    assert_eq!(code, 2);
+    assert!(out.is_empty());
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&err).unwrap()["kind"],
+        "invalid_model"
+    );
+}
+
+#[test]
+fn contact_continues_after_a_stop_and_keeps_the_blocked_exit_code() {
+    use ansatz_motion::contact::{ContactChange, ContactReport, ContactStop};
+    let (code, line, err) = run_command(&["contact"], PUSH);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.is_empty());
+    let initial: ContactReport = serde_json::from_str(&line).unwrap();
+    assert_eq!(initial.applied, 0.0);
+    assert_eq!(initial.followers[0].joint_id, 11);
+    assert_eq!(initial.followers[0].after, 4.0);
+
+    let (code, line, err) = run_command(&["contact", "--target", "1"], PUSH);
+    assert_eq!(code, 0, "{err}");
+    let approach: ContactReport = serde_json::from_str(&line).unwrap();
+    assert!(approach.reached);
+    assert_eq!(approach.followers, initial.followers);
+
+    let (code, lines, err) = run_command(
+        &[
+            "contact", "--target", "4", "--target", "20", "--target", "-1",
+        ],
+        PUSH,
+    );
+    assert_eq!(code, 1, "{err}");
+    assert!(err.is_empty());
+    let reports: Vec<ContactReport> = lines
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(reports.len(), 3);
+    assert!(reports[0].reached);
+    assert_eq!(reports[0].events[0].kind, ContactChange::Engage);
+    assert_eq!(reports[0].events[0].at, 2.0);
+    assert_eq!(reports[0].followers[0].after, 6.0);
+    assert!(!reports[1].reached);
+    assert_eq!(reports[1].stopped, Some(ContactStop::Blocked));
+    assert_eq!(reports[1].blocking_pair, Some([3, 4]));
+    assert_eq!(reports[1].requested, 20.0);
+    assert_eq!(reports[1].applied, 7.0);
+    assert_eq!(reports[1].followers[0].after, 9.0);
+    assert!(reports[2].reached);
+    assert_eq!(reports[2].applied, -1.0);
+    assert_eq!(reports[2].events[0].kind, ContactChange::Release);
+    assert_eq!(reports[2].events[0].pair, [2, 3]);
+    assert_eq!(reports[2].followers[0].after, 9.0);
+}
+
+#[test]
+fn contact_input_errors_are_json_on_stderr() {
+    use serde_json::{json, Value};
+    let mut invalid: Value = serde_json::from_str(PUSH).unwrap();
+    invalid["driver"] = json!(999);
+    let mut typo: Value = serde_json::from_str(PUSH).unwrap();
+    typo["boxes"][0]["extent"] = json!(1);
+    for (target, input, expected) in [
+        ("0", "{", "invalid_json"),
+        ("0", &typo.to_string(), "invalid_json"),
+        ("0", &invalid.to_string(), "invalid_model"),
+        ("NaN", PUSH, "invalid_model"),
+    ] {
+        let (code, out, err) = run_command(&["contact", "--target", target], input);
+        assert_eq!(code, 2);
+        assert!(out.is_empty());
+        assert_eq!(
+            serde_json::from_str::<Value>(&err).unwrap()["kind"],
+            expected
+        );
+    }
+}
+
 #[test]
 fn converged_exits_zero_with_report_on_stdout() {
     let (code, stdout, stderr) = run_cli(r#"{"entities":[],"constraints":[]}"#);

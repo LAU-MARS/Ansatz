@@ -82,10 +82,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: 空间闭环的独立几何复算和原生 CLI 与 WASM 逐帧对照
+      - name: 直线与旋转接触、空间闭环的独立几何复算和原生 CLI 与 WASM 逐帧对照
         run: |
           python -m pip install numpy
           cargo build --release --locked -p ansatz-cli
+          node scripts/contact_lab/parity.mjs
+          node scripts/rotary_lab/parity.mjs
           python scripts/fusion360/spatial_cases.py
           python scripts/fusion360/bench_spatial.py
           node scripts/fusion360/spatial_parity.mjs
@@ -103,7 +105,7 @@ jobs:
           cargo run -p ansatz-cli --quiet -- export-schema solve-report > /tmp/solve-report.schema.json
           diff -u schema/model.schema.json /tmp/model.schema.json
           diff -u schema/solve-report.schema.json /tmp/solve-report.schema.json
-          for contract in motion-request motion-report assembly-input incremental-report tracking-input tracked-report tracked-path plan-input plan-report sequence-input sequence-report; do
+          for contract in motion-request motion-report assembly-input incremental-report tracking-input tracked-report tracked-path plan-input plan-report sequence-input sequence-report contact-input contact-report rotary-input rotary-report rotary-geometry; do
             cargo run -p ansatz-cli --quiet -- export-schema "$contract" > "/tmp/$contract.schema.json"
             diff -u "schema/$contract.schema.json" "/tmp/$contract.schema.json"
           done
@@ -126,6 +128,7 @@ jobs:
       - run: python scripts/fusion360/test_limit_repair.py
       - run: python scripts/fusion360/test_slide_reach.py
       - run: python scripts/fusion360/test_download_assembly.py
+      - run: python scripts/fusion360/test_dataset.py
       - run: python scripts/fusion360/test_spatial.py
 
   evolve-eval:

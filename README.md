@@ -36,17 +36,37 @@ coaxial, distance (**anchored**), angle, and fixed.
   external meshing is a negative ratio). The difference is reduced modulo
   `2π` in the single-pose `solve` API.
 
-### Assembly and disassembly preview
+### Contact-driven motion in 0.6.0
+
+The [3D contact lab](scripts/contact_lab/README.md) shows a pusher moving one
+or two passive sliders and an inclined face lifting a vertical slide. Drive
+one joint with `ContactSession` (Rust or WASM) or the CLI command
+`contact --target 10 --target 0`. The followers stay in place on retraction. This API
+supports [grounded prismatic joints and solid boxes](docs/adr/0017-contact-driven-slides.md)
+without friction, gravity or inertia.
+
+The [rotary lab](scripts/rotary_lab/README.md) adds an eccentric cam, an
+involute spur pair, a ratchet and a two-stage reducer with an output cam.
+`RotarySession` (CLI `rotary`) accepts absolute radians, tracks backlash
+and reports tooth IDs, witnesses and normals. A terminal follower limit can
+stop the upstream gears within a single multi-turn request. See the
+[fixed-axis contact model](docs/adr/0018-rotary-contact.md) for assumptions.
+
+### Assembly and disassembly in 0.6.0
 
 The [GrabCAD rotary table lab](scripts/grabcad/README.md) turns two bearing
 supports into an offline 3D replay. `ansatz-planner` orders axial removals
 and reports obstructions. `ansatz-motion` drives the joints, releases
 constraints and records free travel. Replay the accepted segments backwards
-to reassemble. The development CLI and WASM expose `plan` and `sequence`.
+to reassemble. The CLI and WASM expose `plan` and `sequence`.
 The example uses explicit joint assumptions and sampled axial mesh checks.
 It does not certify continuous collision clearance.
 
-### Interactive 3D assemblies in 0.5.0
+### Interactive 3D assemblies
+
+Explore [20 CAD assemblies](scripts/assembly_demos/README.md) on
+[ModelScope](https://www.modelscope.cn/datasets/hikane6/ansatz-assembly).
+Each example includes a dsh-cad document, STEP geometry, motion inputs and validation results.
 
 The [helical joint](docs/adr/0014-helical-joint.md) couples axial travel to
 unwrapped rotation. Its signed `lead` is the distance advanced per turn.
@@ -200,7 +220,7 @@ const { solve, solveJson, version } = require('ansatz-wasm')
 const env = solve(model)   // { ok, result | error } — never throws
 ```
 
-The package bundles the handwritten model types at `types/ansatz.d.ts` (`AnsatzModel` / `SolveReport` / `Diagnostics`, mirroring the schema contracts). Publishing: push a `v*` tag to trigger [npm-publish.yml](.github/workflows/npm-publish.yml) — CI builds and polishes the package (`scripts/npm-prepare.mjs`; the tag must equal the version), and **publishes only after the wasm bit-parity smoke passes**. Local rehearsal: `node scripts/npm-prepare.mjs && npm pack`.
+The package bundles the handwritten model types at `types/ansatz.d.ts` (`AnsatzModel` / `SolveReport` / `Diagnostics`, mirroring the schema contracts). Publishing: push a `v*` tag to trigger [npm-publish.yml](.github/workflows/npm-publish.yml) — CI builds and polishes the package (`scripts/npm-prepare.mjs`; the tag must equal the version), and **publishes only after the wasm bit-parity smoke passes**. If the version already exists, CI installs and tests the public package. Rehearse locally with `node scripts/npm-prepare.mjs && npm pack ./crates/ansatz-wasm/pkg-node`.
 
 ## Shells
 

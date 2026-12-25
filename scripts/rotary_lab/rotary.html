@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>旋转接触实验室 · Ansatz</title>
+<!--LICENSE-->
+<style>
+:root {color-scheme:light; --ink:#122f40; --soft:#536f80; --line:#d9e4eb; --accent:#007e6c;
+  --red:#bc4023; --nums:"Cascadia Mono",Consolas,monospace}
+* {box-sizing:border-box}
+body,h1,h2,p,dl,dd {margin:0}
+body {background:#fff; color:var(--ink); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+button,select,input {color:inherit; font:inherit}
+button,select {background:white; border:1px solid var(--line); border-radius:7px; cursor:pointer;
+  padding:8px 11px; white-space:nowrap}
+button {display:inline-flex; align-items:center; justify-content:center; gap:7px}
+button:enabled:hover,button[aria-pressed=true] {color:#006855; background:#e2f6f0; border-color:#79cbb7}
+button:disabled {color:#9aadb8; cursor:default}
+button svg {width:17px; height:17px; stroke:currentColor; stroke-width:1.85; fill:none; stroke-linecap:round; stroke-linejoin:round}
+:focus-visible {outline:3px solid #2dc3ad; outline-offset:2px}
+header,.brand,nav,.row,.tools,.legend,.badge,.statusbar {display:flex; align-items:center}
+header {height:64px; background:#112d3d; justify-content:space-between; padding:0 21px; color:white}
+.brand {font-size:22px; font-weight:750; gap:10px}
+.brand svg {width:31px}
+.brand small {font-size:14px; font-weight:400; border-left:1px solid #547083; color:#d2e7ef; padding-left:13px}
+nav {height:100%}
+nav button {gap:9px; padding:0 20px; height:100%; background:transparent; border-radius:0;
+  color:#d8e8ef; border:none; border-bottom:3px solid transparent}
+nav button:enabled:hover,nav button[aria-pressed=true] {background:#1e4458; color:white; border-color:#69e6c4}
+nav span {font:600 12px var(--nums); color:#69e6c4}
+main {display:grid; grid-template-columns:minmax(0,1fr) clamp(360px,29.6vw,424px); height:calc(100dvh - 64px)}
+#viewport {position:relative; overflow:hidden; min-height:0;
+  background:radial-gradient(ellipse at 50% 45%,#fff 12%,#f2f7fa 73%,#e6eef3)}
+#viewport::before {content:''; position:absolute; inset:0;
+  background-image:radial-gradient(circle,#355f7519 .75px,transparent .9px); background-size:21px 21px}
+canvas,#markers {position:absolute; inset:0; width:100%; height:100%}
+canvas {cursor:grab}
+canvas:active {cursor:grabbing}
+#markers {pointer-events:none; overflow:hidden}
+#markers circle {fill:#f35223; stroke:white; stroke-width:2.1; filter:drop-shadow(0 1px 2px #63250cab)}
+#markers polyline {stroke:white; stroke-dasharray:3 2; stroke-width:1.75; filter:drop-shadow(0 1px 1px #472500c0)}
+#markers path {stroke:#ee4d23; fill:none; stroke-width:2.1; stroke-linecap:round; stroke-linejoin:round;
+  filter:drop-shadow(0 0 1px white)}
+.tools,.legend,.statusbar {position:absolute; left:20px; right:20px; gap:7px; color:var(--soft); font-size:13px}
+.tools {top:18px; justify-content:flex-end}
+.tools button {padding:7px 10px; gap:6px}
+.tools button:not(:hover):not([aria-pressed=true]) {color:var(--ink)}
+#model {margin-right:auto; font:600 13px var(--nums)}
+.legend {bottom:47px; flex-wrap:wrap; gap:4px 14px; pointer-events:none}
+.badge {display:inline-flex; gap:6px; white-space:nowrap}
+.badge::before {content:''; width:10px; height:10px; border-radius:3px; background:var(--swatch)}
+#dots::before {border-radius:50%}
+.statusbar {bottom:17px; justify-content:space-between; pointer-events:none; font-size:12px}
+.legend span,.statusbar span,#model {text-shadow:0 1px 1px white,0 -1px 1px white}
+.closeup #model,.closeup .legend,.closeup .statusbar span {background:#fffffff0; color:var(--ink);
+  padding:5px 8px; border-radius:5px}
+.closeup .legend {right:auto; max-width:calc(100% - 36px); bottom:51px}
+aside {overflow:auto; padding:0 22px; border-left:1px solid var(--line)}
+section {border-bottom:1px solid var(--line); padding:17px 0}
+section:last-child {border-bottom:0}
+.row {justify-content:space-between; gap:8px}
+h1 {font-size:21px}
+h2 {font-size:15px}
+#state {background:#e3f7ef; color:#036b59; display:inline-flex; align-items:center; gap:6px;
+  padding:4px 10px; border-radius:6px; font-size:13px; font-weight:600}
+#state::before {content:''; width:7px; height:7px; background:currentColor; border-radius:50%}
+#state[data-stop]:not([data-stop=""]),#error {background:#ffe9e0; color:var(--red)}
+#state[data-mode="idle"] {background:#ebf1f6; color:#446376}
+#error {margin-top:15px; padding:11px; overflow-wrap:anywhere}
+dl {display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:13px 0 5px}
+dt,p,.muted,th,.scale,.settings {font-size:13px; color:var(--soft); font-weight:400}
+p {line-height:1.65; margin-top:7px}
+dd {font:600 clamp(21px,1.82vw,26px)/1.5 var(--nums); white-space:nowrap}
+#applied {color:var(--accent)}
+.range {position:relative; display:flex; align-items:center; height:24px; margin:0 8px}
+.range::before {content:''; width:100%; height:5px; border-radius:5px; background:linear-gradient(to right,
+  #dce7ee var(--lo),var(--accent) var(--lo) var(--hi),#dce7ee var(--hi))}
+#target {position:absolute; left:-8px; width:calc(100% + 16px); margin:0; height:100%; appearance:none;
+  background:transparent; cursor:ew-resize}
+#target::-webkit-slider-thumb {appearance:none; width:16px; height:16px; border-radius:50%; border:2px solid white;
+  background:var(--accent); box-shadow:0 0 0 1px var(--accent)}
+#target::-moz-range-thumb {width:12px; height:12px; border-radius:50%; border:2px solid white;
+  background:var(--accent); box-shadow:0 0 0 1px var(--accent)}
+.tick {position:absolute; height:13px; border-left:1px solid #7b909b; pointer-events:none}
+#requestTick {height:16px; border-left:2px solid var(--red)}
+.scale {font:12px var(--nums); position:relative}
+#zeroText {position:absolute; transform:translateX(-50%)}
+.actions {display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:13px}
+.actions [aria-pressed=true] .go,.actions [aria-pressed=false] .pause {display:none}
+#play:not(:disabled),#reverse[aria-pressed=true] {background:var(--accent); border-color:var(--accent); color:white; font-weight:600}
+#play:enabled:hover {background:#076453}
+.actions:has(#reverse[aria-pressed=true]) #play {border-color:var(--line); background:white; color:var(--ink)}
+.settings {margin-top:12px; gap:6px}
+.settings button,.settings select {font-size:13px; padding:5px 8px}
+.settings strong {font:600 14px var(--nums); color:var(--ink)}
+.settings label {display:flex; align-items:center; white-space:nowrap; gap:6px}
+.option {margin-top:12px; font-size:13px; gap:8px; display:flex; align-items:center; cursor:pointer}
+.option input {margin:0; width:16px; height:16px; accent-color:var(--accent)}
+table {width:100%; border-collapse:collapse; font-size:13px; text-align:right; margin-top:8px}
+th,td {padding:4px 0}
+td {font:600 14px var(--nums)}
+th:first-child,td:first-child {text-align:left}
+td:first-child {font:inherit}
+#pairs {display:grid; gap:6px; margin-top:9px; font-size:13px}
+#pairs:empty::before {content:"当前没有接触"; color:var(--soft)}
+#pairs summary {font-weight:600; cursor:pointer}
+summary span {float:right; color:var(--soft); font-weight:400}
+#pairs p,#version {font:12px/1.55 var(--nums); overflow-wrap:anywhere}
+#version {color:var(--soft); margin-top:11px}
+#history {font-size:13px; margin-top:8px; color:var(--accent)}
+#history summary {cursor:pointer}
+#events {line-height:1.85; margin-top:5px; color:var(--soft)}
+[hidden] {display:none!important}
+@media(max-width:1130px) {
+  #model {display:none}
+  nav button {padding:0 13px}
+  .tools button {padding:7px 8px}
+}
+@media(max-height:880px) {
+  section {padding:12px 0}
+  dl,.actions,.settings {margin-top:9px}
+  th,td {padding:3px 0}
+}
+@media(max-width:935px) {
+  .brand small,.tools button span {display:none}
+}
+@media(max-width:800px) {
+  header {height:55px; padding:0 13px}
+  .brand {font-size:18px; gap:7px}
+  .brand svg {width:24px}
+  nav button {padding:0 10px; gap:5px}
+  main {display:block; height:auto}
+  #viewport {height:clamp(305px,43dvh,450px)}
+  .tools {top:11px; left:12px; right:12px; gap:6px}
+  .legend,.statusbar {font-size:12px; left:13px; right:13px}
+  .legend {bottom:31px}
+  .closeup .legend {bottom:39px}
+  .statusbar {bottom:9px}
+  aside {overflow:visible; padding:0 17px; border:0; border-top:1px solid var(--line)}
+  section {padding:13px 0}
+}
+@media(max-width:660px) {
+  nav span,.statusbar span:last-child {display:none}
+  nav button {padding:0 8px; font-size:13px}
+  #viewport {height:clamp(307px,42dvh,390px)}
+}
+@media(max-width:525px) {
+  header {height:auto; padding:0; display:block}
+  .brand {height:41px; padding:0 15px}
+  .brand small {display:block; font-size:12px}
+  nav {height:38px}
+  nav button {flex:1; padding:0 4px}
+  .legend {gap:4px 10px}
+  .settings button,.settings select {padding:5px 6px}
+  .tools button span {display:inline}
+  .tools button {padding:5px 7px; font-size:12px}
+}
+@media(max-width:414px) {
+  .tools button span {display:none}
+  .tools {justify-content:center}
+  nav button {font-size:12px}
+  aside {padding:0 12px}
+  .settings {gap:4px}
+}
+</style>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="#6ce4c5" stroke-width="2.5" stroke-linejoin="round"><path d="M18 2 33 10 33 26 18 34 3 26 3 10Z M3 10 18 18 33 10 M18 18V34 M10.5 14L25.5 6 M18 26L33 18"/></svg>Ansatz <small>旋转接触实验室</small></div>
+  <nav aria-label="旋转机构">
+    <button id="cam"><span>01</span>凸轮顶杆</button>
+    <button id="gears"><span>02</span>齿轮啮合</button>
+    <button id="ratchet"><span>03</span>棘轮止逆</button>
+    <button id="reducer"><span>04</span>复合减速器</button>
+  </nav>
+</header>
+<main>
+  <div id="viewport">
+    <svg id="markers" aria-hidden="true"></svg>
+    <div class="tools">
+      <span id="model"></span>
+      <button id="annotations" aria-pressed="true" title="接触标注" aria-label="接触标注"><svg viewBox="0 0 24 24"><path d="M9 4H21V12H9Z M13 8H17 M4 18 10 12"/><circle cx="4" cy="18" r="2"/></svg><span>标注</span></button>
+      <button id="inspect" title="接触特写" aria-label="接触特写"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15 21 21 M6 10H14 M10 6V14"/></svg><span>接触特写</span></button>
+      <button id="separate" title="轴向分层" aria-label="轴向分层" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M2 16 12 21 22 16 M2 12 12 17 22 12 M2 8 12 3 22 8 12 13Z"/></svg><span>分层</span></button>
+      <button id="front" title="正视图" aria-label="正视图"><svg viewBox="0 0 24 24"><path d="M4 5H20V19H4Z M8 9H16V15H8Z"/></svg><span>正视图</span></button>
+      <button id="home" title="视角复位" aria-label="视角复位"><svg viewBox="0 0 24 24"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/></svg><span>复位</span></button>
+    </div>
+    <div id="legend" class="legend"></div>
+    <div class="statusbar"><span id="mode"></span><span>拖动旋转　滚轮缩放　右键平移</span></div>
+  </div>
+  <aside>
+    <div id="error" role="alert" hidden></div>
+    <section>
+      <div class="row"><h1 id="title"></h1><span id="state" role="status">加载中</span></div>
+      <p id="description"></p>
+      <dl>
+        <div><dt>主动轴转角</dt><dd id="applied">—</dd></div>
+        <div><dt id="outputTitle"></dt><dd id="output">—</dd></div>
+      </dl>
+      <div class="range">
+        <span id="zero" class="tick"></span>
+        <input id="target" type="range" aria-label="主动轴目标角度" min="-720" max="1440" step="0.1" value="0">
+        <span id="requestTick" class="tick" hidden></span>
+      </div>
+      <div class="row scale"><span>−720°</span><span id="zeroText">0°</span><span id="maxText"></span></div>
+      <div class="actions">
+        <button id="play" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="go" d="M6 4 20 12 6 20Z" fill="currentColor"/><path class="pause" d="M8 5V19 M16 5V19" stroke-width="5"/></svg><span>正转</span></button>
+        <button id="reverse" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="go" d="M18 4 4 12 18 20Z" fill="currentColor"/><path class="pause" d="M8 5V19 M16 5V19" stroke-width="5"/></svg><span>反转</span></button>
+        <button id="probe"><svg viewBox="0 0 24 24"><path d="M5 5 15 12 5 19Z M20 5V19"/></svg>一步到终点</button>
+        <button id="reset"><svg viewBox="0 0 24 24"><path d="M4 11A8 8 0 1 1 6 17 M4 4V11H11"/></svg>重置运动</button>
+      </div>
+      <div class="row settings">
+        <button id="back" aria-label="反转 0.1 度">−0.1°</button><button id="step" aria-label="正转 0.1 度">+0.1°</button>
+        <span>请求 <strong id="requested">—</strong></span>
+        <select id="speed" aria-label="播放速率"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="3">3×</option></select>
+      </div>
+      <label class="option" id="return" hidden><input type="checkbox" id="preload" checked>回位预紧<span class="muted">切换后重置机构</span></label>
+      <label class="option" id="limit" hidden><input type="checkbox" id="travel">顶杆限位 6 mm<span class="muted">切换后重置机构</span></label>
+    </section>
+    <section>
+      <div class="row"><h2>零件运动</h2><span class="muted">相对初始位姿</span></div>
+      <table>
+        <thead><tr><th>零件</th><th>轴号</th><th>转角或升程</th></tr></thead>
+        <tbody id="parts"></tbody>
+      </table>
+    </section>
+    <section id="mesh" hidden>
+      <div class="row"><h2>啮合参数</h2><span class="muted">法向侧隙 / mm</span></div>
+      <table>
+        <thead><tr><th>齿数</th><th>重合度</th><th>侧隙</th></tr></thead>
+        <tbody id="meshes"></tbody>
+      </table>
+    </section>
+    <section>
+      <div class="row"><h2>接触点</h2><span id="contacts" class="muted"></span></div>
+      <div id="pairs"></div>
+      <details id="history" hidden><summary>最近事件</summary><div id="events"></div></details>
+    </section>
+    <section>
+      <h2>实验说明</h2>
+      <p id="explanation"></p>
+      <p>红点标出求解器返回的接触点，箭头表示接触法向，虚线标出轴向接触范围。支架、轴套、紧固件和弹簧仅作示意。</p>
+      <div id="version"></div>
+    </section>
+  </aside>
+</main>
+<script id="scenes" type="application/json">__SCENES__</script>
+<script id="wasm" type="application/octet-stream">__WASM__</script>
+<script type="module">/*BUNDLE*/</script>
+</html>

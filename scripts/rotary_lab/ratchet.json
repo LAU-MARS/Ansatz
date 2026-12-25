@@ -1,0 +1,23 @@
+{
+  "shafts": [
+    {
+      "body": 1,
+      "center": [
+        0,
+        0
+      ]
+    }
+  ],
+  "stages": [],
+  "initial": 0.1,
+  "load": {
+    "type": "ratchet",
+    "ratchet": {
+      "teeth": 12,
+      "root_radius": 14,
+      "tip_radius": 18
+    },
+    "z": 0,
+    "width": 6
+  }
+}

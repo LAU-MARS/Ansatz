@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RotaryInput",
+  "type": "object",
+  "properties": {
+    "initial": {
+      "description": "Absolute initial input angle, in radians. Each mesh starts centered in its backlash.",
+      "type": "number",
+      "format": "double",
+      "default": 0.0
+    },
+    "load": {
+      "description": "Optional terminal profile on the last shaft.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Load"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "shafts": {
+      "description": "In power-flow order. The first shaft is the sole driver.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Shaft"
+      }
+    },
+    "stages": {
+      "description": "Each stage connects adjacent shafts in the list.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/GearStage"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "shafts",
+    "stages"
+  ],
+  "$defs": {
+    "Cam": {
+      "description": "An eccentric disk and a circular follower. At zero the disk center is\n(0, -eccentricity) and the roller center is (offset, height).",
+      "type": "object",
+      "properties": {
+        "eccentricity": {
+          "type": "number",
+          "format": "double"
+        },
+        "offset": {
+          "type": "number",
+          "format": "double"
+        },
+        "radius": {
+          "type": "number",
+          "format": "double"
+        },
+        "roller_radius": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "radius",
+        "eccentricity",
+        "roller_radius",
+        "offset"
+      ]
+    },
+    "GearStage": {
+      "type": "object",
+      "properties": {
+        "pinion": {
+          "$ref": "#/$defs/SpurGear"
+        },
+        "wheel": {
+          "$ref": "#/$defs/SpurGear"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        },
+        "z": {
+          "description": "Axial center of both gears along world Z.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pinion",
+        "wheel",
+        "z",
+        "width"
+      ]
+    },
+    "Load": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "cam": {
+              "$ref": "#/$defs/Cam"
+            },
+            "max_lift": {
+              "description": "Travel from the lowest point. A stop here arrests the whole train.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "return_mode": {
+              "$ref": "#/$defs/ReturnMode"
+            },
+            "type": {
+              "type": "string",
+              "const": "cam"
+            },
+            "width": {
+              "type": "number",
+              "format": "double"
+            },
+            "z": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "cam",
+            "return_mode",
+            "z",
+            "width"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ratchet": {
+              "$ref": "#/$defs/Ratchet"
+            },
+            "type": {
+              "type": "string",
+              "const": "ratchet"
+            },
+            "width": {
+              "type": "number",
+              "format": "double"
+            },
+            "z": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "ratchet",
+            "z",
+            "width"
+          ]
+        }
+      ]
+    },
+    "Ratchet": {
+      "description": "Straight tooth ramps separated by radial locking shoulders.",
+      "type": "object",
+      "properties": {
+        "root_radius": {
+          "type": "number",
+          "format": "double"
+        },
+        "teeth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tip_radius": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "teeth",
+        "root_radius",
+        "tip_radius"
+      ]
+    },
+    "ReturnMode": {
+      "oneOf": [
+        {
+          "description": "Ideal seating bias, with no force or time integration.",
+          "type": "string",
+          "const": "preloaded"
+        },
+        {
+          "description": "Unilateral lift only, no return when the profile recedes.",
+          "type": "string",
+          "const": "free"
+        }
+      ]
+    },
+    "Shaft": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "center": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "body",
+        "center"
+      ]
+    },
+    "SpurGear": {
+      "description": "Standard full-depth radial teeth, zero profile shift and no helix.",
+      "type": "object",
+      "properties": {
+        "module": {
+          "type": "number",
+          "format": "double"
+        },
+        "pressure_angle": {
+          "description": "Reference transverse pressure angle in radians.",
+          "type": "number",
+          "format": "double"
+        },
+        "teeth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "thinning": {
+          "description": "Total reduction of one tooth's circular thickness at the reference pitch.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "teeth",
+        "module",
+        "pressure_angle",
+        "thinning"
+      ]
+    }
+  }
+}

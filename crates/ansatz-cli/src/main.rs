@@ -19,7 +19,11 @@ use ansatz_core::{
     tracking::{MotionSession, TrackedPath, TrackedReport, TrackingInput},
 };
 use ansatz_core::{solve, Model, SolveError, SolveOutcome};
-use ansatz_motion::{sequence, SequenceInput, SequenceReport};
+use ansatz_motion::{
+    contact::{ContactInput, ContactReport, ContactSession},
+    rotary::{RotaryGeometry, RotaryInput, RotaryReport, RotarySession},
+    sequence, SequenceInput, SequenceReport,
+};
 use ansatz_planner::{plan, PlanInput, PlanReport};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::io::{Read, Write};
@@ -43,6 +47,21 @@ enum Command {
     Plan,
     /// 执行装拆动作，返回可逆播放的刚体轨迹
     Sequence,
+    /// 接触驱动。无目标时输出初始状态。受阻后继续执行后续目标，最终退出 1
+    Contact {
+        /// 驱动关节的绝对位置，可重复指定，每个目标输出一行报告
+        #[arg(long, allow_hyphen_values = true)]
+        target: Vec<f64>,
+    },
+    /// 平行轴接触传动。无目标时输出快照，受阻后继续后续请求
+    Rotary {
+        /// 输入轴的绝对转角，单位为弧度，可跨多圈
+        #[arg(long, allow_hyphen_values = true)]
+        target: Vec<f64>,
+        /// 仅输出局部轮廓、零件归属和啮合参数
+        #[arg(long, conflicts_with = "target")]
+        geometry: bool,
+    },
     /// 从 stdin 读取 MotionRequest，沿连续路径推进一个关节
     Advance,
     /// 编译装配，按顺序执行零到多个 --drive ID[.COORDINATE]=TARGET 并逐行输出报告
@@ -89,6 +108,11 @@ enum SchemaOutput {
     PlanReport,
     SequenceInput,
     SequenceReport,
+    ContactInput,
+    ContactReport,
+    RotaryInput,
+    RotaryReport,
+    RotaryGeometry,
 }
 
 fn main() {
@@ -97,6 +121,8 @@ fn main() {
         Command::Solve => cmd_solve(),
         Command::Plan => run_request(plan, |r| r.complete),
         Command::Sequence => run_request(sequence, |r| r.complete),
+        Command::Contact { target } => cmd_contact(&target),
+        Command::Rotary { target, geometry } => cmd_rotary(&target, geometry),
         Command::Advance => cmd_advance(),
         Command::Incremental { drive } => cmd_incremental(&drive),
         Command::Track {
@@ -166,6 +192,62 @@ fn cmd_advance() -> i32 {
     run_request(advance, |r| {
         r.reached && r.report.outcome == SolveOutcome::Converged
     })
+}
+
+fn cmd_contact(targets: &[f64]) -> i32 {
+    let input = match request::<ContactInput>() {
+        Ok(input) => input,
+        Err(code) => return code,
+    };
+    let mut session = match ContactSession::compile(input) {
+        Ok(session) => session,
+        Err(e) => return tool_error(e.kind_name(), &e.human_message()),
+    };
+    if targets.is_empty() {
+        return emit(&session.snapshot(), true);
+    }
+    emit_drives(targets, |q| session.drive(q), |r| r.reached)
+}
+
+fn cmd_rotary(targets: &[f64], geometry: bool) -> i32 {
+    let input = match request::<RotaryInput>() {
+        Ok(input) => input,
+        Err(code) => return code,
+    };
+    let mut session = match RotarySession::compile(input) {
+        Ok(session) => session,
+        Err(e) => return tool_error(e.kind_name(), &e.human_message()),
+    };
+    if geometry {
+        return match session.geometry() {
+            Ok(report) => emit(&report, true),
+            Err(e) => tool_error(e.kind_name(), &e.human_message()),
+        };
+    }
+    if targets.is_empty() {
+        return emit(&session.snapshot(), true);
+    }
+    emit_drives(targets, |q| session.drive(q), |r| r.reached)
+}
+
+fn emit_drives<T: serde::Serialize>(
+    targets: &[f64],
+    mut drive: impl FnMut(f64) -> Result<T, SolveError>,
+    reached: impl Fn(&T) -> bool,
+) -> i32 {
+    let mut status = 0;
+    for &target in targets {
+        let report = match drive(target) {
+            Ok(report) => report,
+            Err(e) => return tool_error(e.kind_name(), &e.human_message()),
+        };
+        match emit(&report, reached(&report)) {
+            0 => {}
+            1 => status = 1, // Later targets may reverse away from a stop.
+            code => return code,
+        }
+    }
+    status
 }
 
 fn cmd_incremental(drives: &[DriveArg]) -> i32 {
@@ -291,6 +373,21 @@ fn cmd_export_schema(which: SchemaOutput) -> i32 {
         }
         SchemaOutput::SequenceReport => {
             serde_json::to_string_pretty(&schemars::schema_for!(SequenceReport))
+        }
+        SchemaOutput::ContactInput => {
+            serde_json::to_string_pretty(&schemars::schema_for!(ContactInput))
+        }
+        SchemaOutput::ContactReport => {
+            serde_json::to_string_pretty(&schemars::schema_for!(ContactReport))
+        }
+        SchemaOutput::RotaryInput => {
+            serde_json::to_string_pretty(&schemars::schema_for!(RotaryInput))
+        }
+        SchemaOutput::RotaryReport => {
+            serde_json::to_string_pretty(&schemars::schema_for!(RotaryReport))
+        }
+        SchemaOutput::RotaryGeometry => {
+            serde_json::to_string_pretty(&schemars::schema_for!(RotaryGeometry))
         }
         SchemaOutput::MotionRequest => {
             serde_json::to_string_pretty(&schemars::schema_for!(MotionRequest))

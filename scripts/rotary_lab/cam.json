@@ -1,0 +1,25 @@
+{
+  "shafts": [
+    {
+      "body": 1,
+      "center": [
+        0,
+        0
+      ]
+    }
+  ],
+  "stages": [],
+  "initial": 0,
+  "load": {
+    "type": "cam",
+    "cam": {
+      "radius": 14,
+      "eccentricity": 5,
+      "roller_radius": 3,
+      "offset": 0
+    },
+    "return_mode": "preloaded",
+    "z": 0,
+    "width": 6
+  }
+}

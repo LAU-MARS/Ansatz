@@ -4,7 +4,10 @@
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+pub mod involute;
+pub mod linear;
 pub mod mesh;
+pub mod profile;
 
 use ansatz_core::{
     incremental::Coordinate,

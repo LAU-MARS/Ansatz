@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>接触驱动运动 · Ansatz</title>
+<!--LICENSE-->
+<style>
+:root {
+  color-scheme:light; --ink:#112d3d; --muted:#506b7b; --line:#d9e4ea;
+  --teal:#007967; --red:#b63724; --num:"Cascadia Mono",Consolas,monospace;
+}
+* { box-sizing:border-box }
+body,h1,h2,p,dl,dd { margin:0 }
+body { background:white; color:var(--ink); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif }
+button { display:inline-flex; align-items:center; justify-content:center; gap:7px; cursor:pointer;
+  white-space:nowrap; background:white; color:inherit; border:1px solid var(--line); border-radius:7px;
+  padding:8px 10px; font:inherit }
+button:hover:enabled,button[aria-pressed=true] { background:#e7f7f2; border-color:#7dc9b9; color:#036653 }
+button:disabled { cursor:default; color:#8297a4 }
+:focus-visible { outline:3px solid #28b7a1; outline-offset:2px }
+svg { display:block }
+button svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.9; stroke-linecap:round;
+  stroke-linejoin:round; fill:none }
+header { display:flex; height:64px; padding:0 22px; background:var(--ink); color:white }
+.brand { display:flex; gap:10px; align-items:center; font-size:22px; font-weight:750 }
+.brand svg { width:31px }
+.brand small { font-size:14px; font-weight:400; border-left:1px solid #506878; padding-left:13px; color:#d3e6ef }
+nav { display:flex; margin-left:auto }
+nav button { gap:10px; color:#d7e5ec; padding:0 24px; border:0; border-bottom:3px solid transparent;
+  border-radius:0; background:transparent }
+nav button:hover:enabled,nav button[aria-pressed=true] { background:#1e4459; color:white; border-color:#6ce4c5 }
+nav span { font:600 12px var(--num); color:#6ce4c5 }
+main { display:grid; grid-template-columns:minmax(0,1fr) clamp(355px,29vw,425px); height:calc(100dvh - 64px) }
+#viewport { min-height:0; position:relative; overflow:hidden;
+  background:radial-gradient(ellipse at 49% 43%,#fff 15%,#f4f8fa 63%,#e8f0f5) }
+canvas,#markers,#labels { position:absolute; inset:0; width:100%; height:100% }
+canvas { cursor:grab }
+canvas:active { cursor:grabbing }
+#markers,#labels,.hint { pointer-events:none }
+#markers polygon { fill:#ff6d301f; stroke:#fff; stroke-width:1.6; stroke-dasharray:4 3 }
+#markers circle { fill:#ed4f24; stroke:white; stroke-width:2.5px; filter:drop-shadow(0 1px 3px #611b2250) }
+#labels div { position:absolute; transform:translate(-50%,-100%); font-size:13px; font-weight:600;
+  color:var(--ink); text-shadow:0 1px white,0 -1px white,1px 0 white,-1px 0 white }
+#labels div::after { content:""; position:absolute; left:50%; top:100%; height:var(--stem);
+  border-left:1px solid var(--swatch) }
+#labels .side { transform:translate(0,-50%) }
+#labels .side::after { top:50%; left:auto; right:100%; height:0; width:var(--stem);
+  border:0; border-top:1px solid var(--swatch) }
+.legend { display:inline-flex; align-items:center; gap:7px; white-space:nowrap }
+.legend::before { content:""; display:inline-block; width:10px; height:10px; border-radius:3px;
+  background:var(--swatch); border:1px solid #102f4015 }
+.tools,.hint { position:absolute; display:flex; align-items:center; left:20px; right:20px;
+  font-size:13px; color:var(--muted) }
+.tools { top:18px; gap:8px; justify-content:flex-end }
+.tools button { color:var(--ink); padding:7px 10px }
+.hint { bottom:20px; justify-content:space-between }
+#sample { margin-right:auto; font:600 13px var(--num) }
+aside { overflow:auto; padding:0 23px; border-left:1px solid var(--line) }
+section { padding:20px 0; border-bottom:1px solid var(--line) }
+section:last-child { border-bottom:none }
+.row { display:flex; align-items:center; justify-content:space-between; gap:8px }
+h1 { font-size:21px }
+h2 { font-size:15px }
+#state { display:inline-flex; gap:6px; align-items:center; color:#006953; background:#dff6ee;
+  padding:4px 9px; border-radius:5px; font-size:13px; font-weight:600 }
+#state::before { content:""; background:currentColor; width:7px; height:7px; border-radius:50% }
+#state[data-stop]:not([data-stop=""]),#error { background:#ffebe3; color:var(--red) }
+#error { padding:10px; margin-top:16px; overflow-wrap:anywhere }
+.caption,dt,p,th { font-weight:400; color:var(--muted); font-size:13px }
+p { margin-top:8px; line-height:1.65 }
+dl { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:16px 0 6px }
+dd { font:600 clamp(22px,1.9vw,27px)/1.4 var(--num) }
+#applied { color:var(--teal) }
+.range { position:relative; display:flex; align-items:center; height:26px; margin:0 8px }
+.range::before { content:""; width:100%; height:5px; border-radius:4px;
+  background:linear-gradient(to right,var(--teal) var(--accepted),#dce7ed var(--accepted)) }
+#target { width:calc(100% + 16px); height:100%; appearance:none; position:absolute; left:-8px;
+  margin:0; background:transparent; cursor:ew-resize }
+#target::-webkit-slider-thumb { appearance:none; width:16px; height:16px; background:var(--teal);
+  border-radius:50%; border:2px solid white; box-shadow:0 0 0 1px var(--teal) }
+#target::-moz-range-thumb { width:12px; height:12px; background:var(--teal); border-radius:50%;
+  border:2px solid white; box-shadow:0 0 0 1px var(--teal) }
+#requestTick { position:absolute; height:15px; border-left:2px solid var(--red); pointer-events:none }
+.scale,#version { color:var(--muted); font:12px var(--num) }
+.actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:15px }
+#play:enabled,#reverse.primary:enabled { color:white; background:var(--teal); border-color:var(--teal); font-weight:600 }
+#play:hover:enabled,#reverse.primary:hover:enabled { background:#066556 }
+.actions [aria-pressed=true] .go,.actions [aria-pressed=false] .pause { display:none }
+table { width:100%; border-collapse:collapse; text-align:right; margin-top:9px }
+th,td { padding:4px 0 }
+th:first-child,td:first-child { text-align:left }
+td:not(:first-child) { font:600 15px var(--num) }
+#pairs { display:grid; gap:6px; margin-top:9px; font-size:13px }
+#pairs:empty::before { content:"当前没有接触。"; color:var(--muted) }
+#pairs summary { cursor:pointer; font-weight:600 }
+#pairs summary span { float:right; font-weight:400; color:var(--muted) }
+#pairs [data-blocking=true] summary { color:var(--red) }
+#history { margin-top:9px; font-size:13px }
+#history summary { color:var(--teal); cursor:pointer }
+#events { color:var(--muted); margin-top:7px; line-height:1.8 }
+#pairs p { font:12px/1.6 var(--num); margin:4px 0; overflow-wrap:anywhere }
+#version { margin-top:15px }
+[hidden] { display:none }
+@media(max-height:855px) {
+  section { padding:11px 0 }
+  th,td { padding:3px 0 }
+  p { margin-top:6px }
+  #version { margin-top:10px }
+  dl,.actions { margin-top:10px }
+}
+@media(max-width:1050px) {
+  #sample { display:none }
+}
+@media(max-width:800px) {
+  main { display:block; height:auto }
+  header { height:53px; padding:0 12px }
+  .brand { font-size:18px; gap:7px }
+  .brand svg { width:25px }
+  nav button { padding:0 14px; gap:7px }
+  #viewport { height:clamp(258px,43dvh,440px) }
+  .tools { top:11px; left:12px; right:12px; gap:6px }
+  .tools button { font-size:12px; padding:6px 8px; gap:5px }
+  #labels div,.hint { font-size:12px }
+  .hint { bottom:11px; left:13px; right:13px }
+  aside { padding:0 17px; overflow:visible; border:0; border-top:1px solid var(--line) }
+  section { padding:13px 0 }
+  dl,.actions { margin-top:10px }
+}
+@media(max-width:620px) {
+  header { padding-right:0 }
+  .brand small,.hint span:last-child,nav span { display:none }
+  nav button { padding:0 8px; font-size:13px }
+  .legend { gap:4px }
+  #viewport { height:clamp(272px,35dvh,320px) }
+}
+@media(max-width:365px) {
+  .brand { font-size:15px; gap:4px }
+  .brand svg { width:19px }
+  nav button { padding:0 5px; font-size:12px }
+}
+</style>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="#6ce4c5" stroke-width="2.5" stroke-linejoin="round"><path d="M18 2 33 10 33 26 18 34 3 26 3 10Z M3 10 18 18 33 10 M18 18V34 M10.5 14L25.5 6 M18 26L33 18"/></svg>Ansatz <small>接触运动实验室</small></div>
+  <nav aria-label="推送场景">
+    <button id="push" data-key="push"><span>01</span>单滑块推送</button>
+    <button id="chain" data-key="chain"><span>02</span>双滑块推送</button>
+    <button id="wedge" data-key="wedge"><span>03</span>斜面顶升</button>
+  </nav>
+</header>
+<main>
+  <div id="viewport">
+    <div id="labels" aria-hidden="true"></div>
+    <svg id="markers" aria-hidden="true"></svg>
+    <div class="tools">
+      <span id="sample">01 / 直线移动副</span>
+      <button id="annotations" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M9 4H21V12H9Z M13 8H17 M4 18 10 12"/><circle cx="4" cy="18" r="2"/></svg>标注</button>
+      <button id="front"><svg viewBox="0 0 24 24"><path d="M4 5H20V19H4Z M8 9H16V15H8Z"/></svg>正视图</button>
+      <button id="home"><svg viewBox="0 0 24 24"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/></svg>视角复位</button>
+    </div>
+    <div class="hint"><span>导轨、标尺和紧固件仅作示意</span><span>拖动旋转　滚轮缩放　右键平移</span></div>
+  </div>
+  <aside>
+    <div id="error" role="alert" hidden></div>
+    <section>
+      <div class="row"><h1>接触驱动</h1><span id="state" role="status">加载中</span></div>
+      <p id="description"></p>
+      <dl>
+        <div><dt>推块实际位置</dt><dd id="applied">—</dd></div>
+        <div><dt>请求位置</dt><dd id="requested">—</dd></div>
+      </dl>
+      <div class="range">
+        <input id="target" type="range" aria-label="请求推块位置" min="0" max="10" step="0.01" value="0">
+        <span id="requestTick" hidden></span>
+      </div>
+      <div class="row scale"><span>0 mm</span><span>5</span><span>10 mm</span></div>
+      <div class="actions">
+        <button id="play" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="go" d="M6 4 20 12 6 20Z" fill="currentColor"/><path class="pause" d="M8 5V19 M16 5V19" stroke-width="5"/></svg><span>推进至受阻</span></button>
+        <button id="reverse" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="go" d="M10 6 4 12 10 18 M4 12H20"/><path class="pause" d="M8 5V19 M16 5V19" stroke-width="5"/></svg><span>反向退回</span></button>
+        <button id="probe"><svg viewBox="0 0 24 24"><path d="M4 5 15 12 4 19Z M20 5V19"/></svg>一步到终点</button>
+        <button id="reset"><svg viewBox="0 0 24 24"><path d="M4 11A8 8 0 1 1 6 17 M4 4V11H11"/></svg>重置运动</button>
+      </div>
+    </section>
+    <section>
+      <div class="row"><h2 id="motionTitle">沿 X 轴的运动</h2><span class="caption">单位 mm</span></div>
+      <table>
+        <thead><tr><th>零件</th><th>中心位置</th><th>相对初始位移</th></tr></thead>
+        <tbody id="parts"></tbody>
+      </table>
+    </section>
+    <section>
+      <div class="row"><h2>接触对</h2><span id="contacts" class="caption"></span></div>
+      <div id="pairs"></div>
+      <details id="history" hidden>
+        <summary>最近的接触变化</summary>
+        <div id="events"></div>
+      </details>
+    </section>
+    <section>
+      <h2>实验说明</h2>
+      <p id="explanation"></p>
+      <p>碰撞几何为长方体。虚线标出接触线或接触面，红点是求解器报告的接触点。展开接触对可查看坐标与法向。</p>
+      <div id="version"></div>
+    </section>
+  </aside>
+</main>
+<script id="scenes" type="application/json">__SCENES__</script>
+<script id="wasm" type="application/octet-stream">__WASM__</script>
+<script type="module">/*BUNDLE*/</script>
+</html>
