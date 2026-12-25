@@ -196,8 +196,8 @@ impl Mechanism {
                 min: f64::NEG_INFINITY,
                 max: f64::INFINITY,
             });
-            for j in 0..i {
-                if !ignored.contains(&[input.boxes[j].entity, shape.entity]) {
+            for (j, other) in input.boxes[..i].iter().enumerate() {
+                if !ignored.contains(&[other.entity, shape.entity]) {
                     pairs.push([j, i]);
                 }
             }
